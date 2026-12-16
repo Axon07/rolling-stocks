@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Rolling Stocks</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#5f6672;--line:#e2e5ea;--accent:#1f5fbf;--buy:#137a3f;--buy-bg:#e3f5ea;--sell:#b42318;--sell-bg:#fde8e6;--hold:#8a6a00;--hold-bg:#fdf4d6;--c50:#d97706;--c200:#7c3aed;--price:#16181d}
+@media (prefers-color-scheme:dark){:root{--bg:#111318;--card:#1a1d23;--ink:#e8eaee;--mute:#9aa1ad;--line:#2b2f37;--accent:#6ea2ff;--buy:#4ade80;--buy-bg:#12301f;--sell:#f87171;--sell-bg:#3a1513;--hold:#facc15;--hold-bg:#332b0b;--c50:#fbbf24;--c200:#a78bfa;--price:#e8eaee}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 2px}
+.sub{color:var(--mute);margin:0 0 18px;font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+input,select,button{font:inherit;color:inherit}
+input,select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+input#ticker{flex:1;min-width:160px;text-transform:uppercase;font-size:17px}
+button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;font-weight:600}
+button.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.hint{color:var(--mute);font-size:12.5px;margin-top:8px}
+.verdict{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.badge{font-weight:800;font-size:20px;padding:6px 14px;border-radius:999px}
+.b-buy{background:var(--buy-bg);color:var(--buy)}.b-sell{background:var(--sell-bg);color:var(--sell)}.b-hold{background:var(--hold-bg);color:var(--hold)}
+.big{font-size:24px;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .k{color:var(--mute);font-size:12px}.stat .v{font-weight:700;font-size:17px}
+ul.reasons{list-style:none;padding:0;margin:12px 0 0}
+ul.reasons li{padding:7px 0;border-top:1px solid var(--line);display:flex;gap:10px}
+.pts{min-width:44px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--buy)}.neg{color:var(--sell)}.zero{color:var(--mute)}
+canvas{width:100%;display:block}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mute);margin-top:6px;flex-wrap:wrap}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
+th{color:var(--mute);font-weight:600;font-size:12px;border-top:0}
+td button{padding:4px 9px;font-size:12px}
+.err{color:var(--sell);margin-top:10px}
+details summary{cursor:pointer;font-weight:600}
+.settings label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+.settings input,.settings select{width:100%}
+.foot{color:var(--mute);font-size:12px;margin-top:20px}
+.tablewrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>The Rolling Stocks</h1>
+  <p class="sub">Scores a stock against a trend-following technical rule set: 200-day trend first, then RSI, MACD, stochastics, money flow and divergences.</p>
+
+  <div class="card">
+    <div class="row">
+      <input id="ticker" placeholder="Ticker, e.g. SHOP.TO or AAPL" autocomplete="off">
+      <button id="go">Check</button>
+      <button id="addWl" class="ghost">+ Watchlist</button>
+    </div>
+    <div class="hint">Canadian (TSX) tickers end in <b>.TO</b>, TSX Venture in <b>.V</b>. US tickers have no suffix.</div>
+    <div id="err" class="err"></div>
+  </div>
+
+  <div id="result" class="card" hidden>
+    <div class="verdict">
+      <div><div id="rName" class="big"></div><div id="rPrice" class="hint" style="margin:0"></div></div>
+      <span id="rBadge" class="badge"></span>
+      <span id="rScore" class="hint" style="margin:0"></span>
+    </div>
+    <div class="grid" id="rStats"></div>
+    <div style="margin-top:16px"><canvas id="chart" height="320"></canvas></div>
+    <div class="legend"><span><i style="background:var(--price)"></i>Close</span><span><i style="background:var(--c50)"></i>50-day</span><span><i style="background:var(--c200)"></i>200-day</span><span><i style="background:var(--accent)"></i>RSI(14)</span></div>
+    <ul class="reasons" id="rReasons"></ul>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <b>Watchlist</b>
+      <button id="scan" class="ghost">Scan all</button>
+    </div>
+    <div class="tablewrap"><table id="wl"><thead><tr><th>Ticker</th><th>Close</th><th>Verdict</th><th>Score</th><th>Checked</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div id="wlEmpty" class="hint">Nothing here yet. Check a ticker and press “+ Watchlist”.</div>
+  </div>
+
+  <div class="card settings">
+    <details id="setBox">
+      <summary>Data source settings</summary>
+      <label for="src">Source</label>
+      <select id="src">
+        <option value="worker">Yahoo via my Cloudflare Worker (US + TSX, no key)</option>
+        <option value="fmp">Financial Modeling Prep (free key, 250/day, US)</option>
+      </select>
+      <label for="workerUrl">Worker URL</label>
+      <input id="workerUrl" placeholder="https://your-worker.your-subdomain.workers.dev">
+      <label for="fmpKey">FMP API key</label>
+      <input id="fmpKey" placeholder="Paste your free key from financialmodelingprep.com" type="password">
+      <div class="row" style="margin-top:12px"><button id="save">Save settings</button><span id="saved" class="hint" style="margin:0"></span></div>
+      <div class="hint">Settings and the watchlist are stored only in this browser. Nothing is written into the file.</div>
+    </details>
+  </div>
+
+  <p class="foot">Educational tool, not financial advice. It scores mechanical rules only; chart patterns, sentiment and seasonality are not included, so use it alongside your own judgement.</p>
+</main>
+
+<script id="engine">
+/* ---------- indicator math ---------- */
+function sma(a,n){const o=Array(a.length).fill(null);let s=0;for(let i=0;i<a.length;i++){s+=a[i];if(i>=n)s-=a[i-n];if(i>=n-1)o[i]=s/n;}return o;}
+function smaNullable(a,n){const o=Array(a.length).fill(null);for(let i=0;i<a.length;i++){if(i<n-1)continue;let s=0,ok=true;for(let j=i-n+1;j<=i;j++){if(a[j]==null){ok=false;break;}s+=a[j];}if(ok)o[i]=s/n;}return o;}
+function ema(a,n){const o=Array(a.length).fill(null);const k=2/(n+1);let p=null,start=a.findIndex(v=>v!=null);if(start<0)return o;let s=0,c=0;for(let i=start;i<a.length;i++){if(p==null){s+=a[i];c++;if(c===n){p=s/n;o[i]=p;}}else{p=a[i]*k+p*(1-k);o[i]=p;}}return o;}
+function rsi(c,n=14){const o=Array(c.length).fill(null);if(c.length<=n)return o;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];if(d>0)g+=d;else l-=d;}g/=n;l/=n;o[n]=l===0?100:100-100/(1+g/l);for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+(d>0?d:0))/n;l=(l*(n-1)+(d<0?-d:0))/n;o[i]=l===0?100:100-100/(1+g/l);}return o;}
+function macd(c){const e12=ema(c,12),e26=ema(c,26);const m=c.map((_,i)=>e12[i]!=null&&e26[i]!=null?e12[i]-e26[i]:null);const sig=ema(m,9);const h=m.map((v,i)=>v!=null&&sig[i]!=null?v-sig[i]:null);return{m,sig,h};}
+function stoch(h,l,c,n=14){const raw=c.map((v,i)=>{if(i<n-1)return null;let hh=-Infinity,ll=Infinity;for(let j=i-n+1;j<=i;j++){hh=Math.max(hh,h[j]);ll=Math.min(ll,l[j]);}return hh===ll?50:(v-ll)/(hh-ll)*100;});const k=smaNullable(raw,3);const d=smaNullable(k,3);return{k,d};}
+function mfi(h,l,c,v,n=14){const tp=c.map((x,i)=>(h[i]+l[i]+x)/3);const o=Array(c.length).fill(null);for(let i=n;i<c.length;i++){let p=0,q=0;for(let j=i-n+1;j<=i;j++){const f=tp[j]*v[j];if(tp[j]>tp[j-1])p+=f;else if(tp[j]<tp[j-1])q+=f;}o[i]=q===0?100:100-100/(1+p/q);}return o;}
+function pivots(arr,k,type){const out=[];for(let i=k;i<arr.length-k;i++){let ok=true;for(let j=i-k;j<=i+k;j++){if(j===i)continue;if(type==='low'?arr[j]<arr[i]||(j<i&&arr[j]===arr[i]):arr[j]>arr[i]||(j<i&&arr[j]===arr[i])){ok=false;break;}}if(ok)out.push(i);}return out;}
+
+/* ---------- rule set ---------- */
+function analyze(bars){
+  if(bars.length<230)throw new Error('Not enough price history ('+bars.length+' days). Need at least ~230 trading days for the 200-day average.');
+  const C=bars.map(b=>b.close),H=bars.map(b=>b.high),L=bars.map(b=>b.low),V=bars.map(b=>b.volume||0);
+  const n=C.length-1;
+  const s50=sma(C,50),s200=sma(C,200),R=rsi(C),M=macd(C),S=stoch(H,L,C),F=mfi(H,L,C,V);
+  const reasons=[];const add=(pts,txt,group)=>reasons.push({pts,txt,group});
+  const close=C[n];
+
+  // --- 1. Trend (the core of the method) ---
+  const above200=close>s200[n];
+  add(above200?2:-2,above200?'Price is above the 200-day average (long-term uptrend)':'Price is below the 200-day average (long-term downtrend)','Trend');
+  add(s50[n]>s200[n]?1:-1,s50[n]>s200[n]?'50-day is above the 200-day':'50-day is below the 200-day','Trend');
+  const slope=s200[n]-s200[n-20];
+  add(slope>0?1:-1,slope>0?'200-day average is rising':'200-day average is falling','Trend');
+
+  // days closed below/above 200
+  let daysBelow=0;for(let i=n;i>=0&&C[i]<s200[i];i--)daysBelow++;
+  let daysAbove=0;for(let i=n;i>=0&&s200[i]!=null&&C[i]>s200[i];i--)daysAbove++;
+  if(daysBelow>=3&&daysBelow<=15)add(-2,`Confirmed break of the 200-day: ${daysBelow} closes in a row below it`,'Trend');
+  else if(daysBelow>0&&daysBelow<3)add(0,`Just dipped under the 200-day (${daysBelow} day${daysBelow>1?'s':''}). Not confirmed yet; wait a few days`,'Trend');
+
+  // swing structure
+  const PL=pivots(L,5,'low').filter(i=>i<=n-5),PH=pivots(H,5,'high').filter(i=>i<=n-5);
+  const lastLow=PL.length?L[PL[PL.length-1]]:null;
+  if(lastLow!=null&&close<lastLow){
+    if(!above200)add(-2,`Broke the last swing low (${fmt(lastLow)}) while under the 200-day — trend-break sell condition`,'Trend');
+    else add(-1,`Broke the last swing low (${fmt(lastLow)})`,'Trend');
+  }
+  if(PL.length>=2&&PH.length>=2){
+    const hl=L[PL.at(-1)]>L[PL.at(-2)],hh=H[PH.at(-1)]>H[PH.at(-2)];
+    if(hl&&hh)add(1,'Higher highs and higher lows','Trend');
+    else if(!hl&&!hh)add(-1,'Lower highs and lower lows','Trend');
+  }
+
+  // contrarian breakout from a downtrend
+  if(above200&&daysAbove<=15){
+    let below=0,tot=0;for(let i=n-80;i<=n-20;i++){if(i>=0&&s200[i]!=null){tot++;if(C[i]<s200[i])below++;}}
+    if(tot>20&&below/tot>0.7)add(2,`Breaking out of a former downtrend: crossed above the 200-day ${daysAbove} day${daysAbove>1?'s':''} ago`,'Trend');
+  }
+
+  // --- 2. Momentum ---
+  const r=R[n],r3=R[n-3];
+  if(r<30)add(1,`RSI ${r.toFixed(0)}: oversold${above200?' inside an uptrend':' (contrarian buy zone, but trend is down)'}`,'Momentum');
+  else if(r>70)add(-1,`RSI ${r.toFixed(0)}: overbought`,'Momentum');
+  else if(above200&&r>=35&&r<=50&&r>r3)add(1,`RSI ${r.toFixed(0)} turning up from a pullback in an uptrend`,'Momentum');
+  else add(0,`RSI ${r.toFixed(0)}: neutral`,'Momentum');
+
+  const mUp=M.m[n]>M.sig[n];
+  add(mUp?1:-1,mUp?'MACD above its signal line (long-term momentum positive)':'MACD below its signal line (long-term momentum negative)','Momentum');
+  if(M.h[n]>M.h[n-1]&&M.h[n-1]>M.h[n-2])add(0.5,'MACD histogram rising','Momentum');
+  else if(M.h[n]<M.h[n-1]&&M.h[n-1]<M.h[n-2])add(-0.5,'MACD histogram falling','Momentum');
+
+  const k=S.k[n],d=S.d[n],kp=S.k[n-1],dp=S.d[n-1];
+  if(k<20&&k>d&&kp<=dp)add(0.5,`Stochastics turning up from oversold (${k.toFixed(0)})`,'Momentum');
+  else if(k>80&&k<d&&kp>=dp)add(-0.5,`Stochastics rolling over from overbought (${k.toFixed(0)})`,'Momentum');
+
+  const f=F[n];
+  if(f!=null){if(f<20)add(0.5,`Money Flow ${f.toFixed(0)}: oversold`,'Momentum');else if(f>80)add(-0.5,`Money Flow ${f.toFixed(0)}: overbought`,'Momentum');}
+
+  // --- 3. Divergences (last ~90 days) ---
+  const ph=PH.filter(i=>i>=n-90),pl=PL.filter(i=>i>=n-90);
+  if(ph.length>=2){const a=ph.at(-2),b=ph.at(-1);if(H[b]>H[a]&&R[b]<R[a]-2)add(-1.5,'Bearish divergence: price made a higher high but RSI made a lower high','Divergence');}
+  if(pl.length>=2){const a=pl.at(-2),b=pl.at(-1);if(L[b]<L[a]&&R[b]>R[a]+2)add(1.5,'Bullish divergence: price made a lower low but RSI made a higher low','Divergence');}
+
+  const score=reasons.reduce((s,x)=>s+x.pts,0);
+  let verdict,cls;
+  if(score>=5){verdict='Strong Buy';cls='buy';}else if(score>=2){verdict='Buy';cls='buy';}
+  else if(score>-2){verdict='Hold';cls='hold';}else if(score>-5){verdict='Sell';cls='sell';}else{verdict='Strong Sell';cls='sell';}
+  return{score,verdict,cls,reasons,close,date:bars[n].date,
+    stats:{s50:s50[n],s200:s200[n],pct200:(close/s200[n]-1)*100,rsi:r,macd:M.m[n],sig:M.sig[n],stochK:k,mfi:f},
+    series:{C,s50,s200,R,dates:bars.map(b=>b.date)}};
+}
+function fmt(x){return x==null?'–':(Math.abs(x)>=1000?x.toFixed(0):x.toFixed(2));}
+</script>
+
+<script>
+/* ---------- storage (safe) ---------- */
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+let cfg=store.get('tc_cfg',{src:'worker',workerUrl:'',fmpKey:''});
+let wl=store.get('tc_wl',[]);
+const $=id=>document.getElementById(id);
+
+/* ---------- data sources ---------- */
+async function getBars(sym){
+  if(cfg.src==='worker'){
+    if(!cfg.workerUrl)throw new Error('Add your Worker URL in Data source settings first.');
+    const u=cfg.workerUrl.replace(/\/+$/,'')+'/?symbol='+encodeURIComponent(sym)+'&range=2y';
+    const r=await fetch(u);const j=await r.json().catch(()=>null);
+    const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
+    if(!res){throw new Error((j&&j.chart&&j.chart.error&&j.chart.error.description)||('No data for '+sym+'. Check the ticker (TSX needs .TO).'));}
+    const q=res.indicators.quote[0],t=res.timestamp||[];
+    const bars=[];for(let i=0;i<t.length;i++){if(q.close[i]==null||q.high[i]==null||q.low[i]==null)continue;bars.push({date:new Date(t[i]*1000).toISOString().slice(0,10),open:q.open[i],high:q.high[i],low:q.low[i],close:q.close[i],volume:q.volume[i]||0});}
+    return{bars,name:(res.meta&&(res.meta.longName||res.meta.shortName))||sym,currency:res.meta&&res.meta.currency};
+  }
+  if(!cfg.fmpKey)throw new Error('Add your FMP API key in Data source settings first.');
+  const from=new Date(Date.now()-760*864e5).toISOString().slice(0,10);
+  const r=await fetch('https://financialmodelingprep.com/stable/historical-price-eod/full?symbol='+encodeURIComponent(sym)+'&from='+from+'&apikey='+encodeURIComponent(cfg.fmpKey));
+  const j=await r.json().catch(()=>null);
+  if(!Array.isArray(j)||!j.length)throw new Error((j&&(j['Error Message']||j.message))||('No data for '+sym+' from FMP. The free plan may not cover this ticker.'));
+  const bars=j.map(b=>({date:b.date,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume})).sort((a,b)=>a.date<b.date?-1:1);
+  return{bars,name:sym,currency:''};
+}
+
+/* ---------- UI ---------- */
+function stat(k,v){return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+let lastSeries=null;
+async function check(){
+  const sym=$('ticker').value.trim().toUpperCase();if(!sym)return;
+  $('err').textContent='';$('go').disabled=true;$('go').textContent='Checking…';
+  try{
+    const d=await getBars(sym);const a=analyze(d.bars);
+    $('result').hidden=false;
+    $('rName').textContent=d.name+(d.name!==sym?' ('+sym+')':'');
+    $('rPrice').textContent=`Close ${fmt(a.close)}${d.currency?' '+d.currency:''} on ${a.date}`;
+    $('rBadge').className='badge b-'+a.cls;$('rBadge').textContent=a.verdict;
+    $('rScore').textContent='Score '+(a.score>0?'+':'')+a.score.toFixed(1);
+    const s=a.stats;
+    $('rStats').innerHTML=stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('50-day',fmt(s.s50))+stat('200-day',fmt(s.s200))+stat('RSI (14)',s.rsi.toFixed(0))+stat('MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2))+stat('Stochastic %K',s.stochK.toFixed(0))+stat('Money Flow',s.mfi==null?'–':s.mfi.toFixed(0));
+    $('rReasons').innerHTML=a.reasons.map(r=>`<li><span class="pts ${r.pts>0?'pos':r.pts<0?'neg':'zero'}">${r.pts>0?'+':''}${r.pts}</span><span><b>${r.group}:</b> ${esc(r.txt)}</span></li>`).join('');
+    lastSeries=a.series;drawChart();
+    updateWl(sym,a);
+  }catch(e){$('err').textContent=e.message||String(e);}
+  finally{$('go').disabled=false;$('go').textContent='Check';}
+}
+function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
+function drawChart(){
+  const s=lastSeries;if(!s)return;const cv=$('chart');const dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth,Hh=320;cv.width=W*dpr;cv.height=Hh*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
+  const N=Math.min(260,s.C.length),st=s.C.length-N,pH=220,rTop=236,rH=76,pad=48;
+  const vals=[];for(let i=st;i<s.C.length;i++){vals.push(s.C[i]);if(s.s50[i]!=null)vals.push(s.s50[i]);if(s.s200[i]!=null)vals.push(s.s200[i]);}
+  const mn=Math.min(...vals),mx=Math.max(...vals);const x=i=>((i-st)/(N-1))*(W-pad-4)+4,y=v=>8+(1-(v-mn)/(mx-mn||1))*(pH-16);
+  g.strokeStyle=css('--line');g.fillStyle=css('--mute');g.font='11px system-ui';g.lineWidth=1;
+  for(let t=0;t<=4;t++){const v=mn+(mx-mn)*t/4,yy=y(v);g.beginPath();g.moveTo(4,yy);g.lineTo(W-pad,yy);g.stroke();g.fillText(fmt(v),W-pad+4,yy+4);}
+  const line=(arr,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();let on=false;for(let i=st;i<arr.length;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();};
+  line(s.s200,css('--c200'),2);line(s.s50,css('--c50'),1.5);line(s.C,css('--price'),1.5);
+  const ry=v=>rTop+(1-v/100)*rH;g.strokeStyle=css('--line');g.lineWidth=1;[30,70].forEach(v=>{g.setLineDash([4,4]);g.beginPath();g.moveTo(4,ry(v));g.lineTo(W-pad,ry(v));g.stroke();g.setLineDash([]);g.fillStyle=css('--mute');g.fillText(v,W-pad+4,ry(v)+4);});
+  g.strokeStyle=css('--accent');g.lineWidth=1.5;g.beginPath();let on=false;for(let i=st;i<s.R.length;i++){if(s.R[i]==null)continue;const X=x(i),Y=ry(s.R[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();
+  g.fillStyle=css('--mute');g.fillText(s.dates[st],4,Hh-2);const lt=s.dates[s.dates.length-1];g.fillText(lt,W-pad-g.measureText(lt).width,Hh-2);
+}
+function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:new Date().toISOString().slice(0,16).replace('T',' ')});store.set('tc_wl',wl);renderWl();}}
+function renderWl(){
+  $('wlEmpty').hidden=wl.length>0;
+  $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px">${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
+}
+$('wl').addEventListener('click',e=>{const o=e.target.dataset.open,d=e.target.dataset.del;if(o){e.preventDefault();$('ticker').value=o;check();}if(d!=null){wl.splice(+d,1);store.set('tc_wl',wl);renderWl();}});
+$('addWl').onclick=()=>{const s=$('ticker').value.trim().toUpperCase();if(!s||wl.some(w=>w.sym===s))return;wl.push({sym:s});store.set('tc_wl',wl);renderWl();check();};
+$('scan').onclick=async()=>{const b=$('scan');b.disabled=true;for(let i=0;i<wl.length;i++){b.textContent=`Scanning ${i+1}/${wl.length}…`;try{const d=await getBars(wl[i].sym);updateWl(wl[i].sym,analyze(d.bars));}catch(e){wl[i].verdict='Error';wl[i].cls='hold';renderWl();}if(cfg.src==='fmp')await new Promise(r=>setTimeout(r,400));}b.disabled=false;b.textContent='Scan all';};
+$('go').onclick=check;$('ticker').addEventListener('keydown',e=>{if(e.key==='Enter')check();});
+$('src').value=cfg.src;$('workerUrl').value=cfg.workerUrl;$('fmpKey').value=cfg.fmpKey;
+$('save').onclick=()=>{cfg={src:$('src').value,workerUrl:$('workerUrl').value.trim(),fmpKey:$('fmpKey').value.trim()};store.set('tc_cfg',cfg);$('saved').textContent='Saved.';setTimeout(()=>$('saved').textContent='',2000);};
+if(!(cfg.src==='worker'?cfg.workerUrl:cfg.fmpKey))$('setBox').open=true;
+window.addEventListener('resize',drawChart);
+renderWl();
+</script>
+</body>
+</html>
