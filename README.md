@@ -12,7 +12,15 @@ Rules, in order of importance:
 
 Momentum can't override the trend: the verdict is capped at Hold unless price has held above the 200-day for three closes and the weekly chart isn't making lower highs and lower lows.
 
-Every rule that fires is listed with its points, alongside a weekly chart with the 40-week (≈200-day) average, swing highs/lows and RSI. There's also a watchlist with a "Scan all" button. Settings and the watchlist live only in your browser's local storage.
+Every rule that fires is listed with its points, alongside a weekly chart with the 40-week (≈200-day) average, swing highs/lows and RSI. Settings and the watchlist live only in your browser's local storage.
+
+## Watchlist
+
+- **Add one ticker:** type it and press **+ Watchlist**. It's added and checked straight away, with the full breakdown shown.
+- **Add several at once:** type them separated by commas or spaces (e.g. `AAPL, CNQ.TO RY.TO`) and press **+ Watchlist**. New tickers are added and scored one after another. Tickers already on the list are skipped, and entries that don't look like tickers are reported and ignored.
+- **Check** looks up one ticker at a time. If the box holds more than one, it shows an error pointing you to **+ Watchlist**.
+- **Scan all** re-scores every ticker on the list. Click a ticker to open its full breakdown, or **Remove** to drop it.
+- A ticker that can't be fetched (mistyped, delisted, or missing the `.TO` suffix) shows **Error**. Hover over the badge for the reason.
 
 ## Setup
 

@@ -54,12 +54,13 @@ details summary{cursor:pointer;font-weight:600}
 
   <div class="card">
     <div class="row">
-      <input id="ticker" placeholder="Ticker, e.g. SHOP.TO or AAPL" autocomplete="off">
+      <input id="ticker" placeholder="Ticker, e.g. SHOP.TO, or several: AAPL, CNQ.TO, RY.TO" autocomplete="off">
       <button id="go">Check</button>
       <button id="addWl" class="ghost">+ Watchlist</button>
     </div>
-    <div class="hint">Canadian (TSX) tickers end in <b>.TO</b>, TSX Venture in <b>.V</b>. US tickers have no suffix.</div>
+    <div class="hint">Canadian (TSX) tickers end in <b>.TO</b>, TSX Venture in <b>.V</b>. US tickers have no suffix. <b>Check</b> looks up one ticker; <b>+ Watchlist</b> also takes several at once, separated by commas or spaces.</div>
     <div id="err" class="err"></div>
+    <div id="msg" class="hint"></div>
   </div>
 
   <div id="result" class="card" hidden>
@@ -80,7 +81,7 @@ details summary{cursor:pointer;font-weight:600}
       <button id="scan" class="ghost">Scan all</button>
     </div>
     <div class="tablewrap"><table id="wl"><thead><tr><th>Ticker</th><th>Close</th><th>Verdict</th><th>Score</th><th>Checked</th><th></th></tr></thead><tbody></tbody></table></div>
-    <div id="wlEmpty" class="hint">Nothing here yet. Check a ticker and press “+ Watchlist”.</div>
+    <div id="wlEmpty" class="hint">Nothing here yet. Type one or more tickers above (e.g. <i>AAPL, CNQ.TO, RY.TO</i>) and press “+ Watchlist”.</div>
   </div>
 
   <div class="card settings">
@@ -280,9 +281,19 @@ async function getBars(sym){
 function stat(k,v){return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 let lastSeries=null;
+function parseTickers(str){
+  const all=String(str||'').toUpperCase().split(/[\s,;]+/).filter(Boolean);
+  const ok=[],bad=[];
+  for(const t of all){if(/^[A-Z0-9.\-^=]{1,20}$/.test(t)){if(!ok.includes(t))ok.push(t);}else bad.push(t);}
+  return{ok,bad};
+}
 async function check(){
-  const sym=$('ticker').value.trim().toUpperCase();if(!sym)return;
-  $('err').textContent='';$('go').disabled=true;$('go').textContent='Checking…';
+  $('err').textContent='';$('msg').textContent='';
+  const{ok,bad}=parseTickers($('ticker').value);
+  if(ok.length+bad.length>1){$('err').textContent='Check looks up one ticker at a time. To add several, press “+ Watchlist” instead.';return;}
+  if(bad.length){$('err').textContent='“'+bad[0]+'” doesn’t look like a ticker.';return;}
+  const sym=ok[0];if(!sym)return;
+  $('go').disabled=true;$('go').textContent='Checking…';
   try{
     const d=await getBars(sym);const a=analyze(d.bars);
     $('result').hidden=false;
@@ -319,14 +330,40 @@ function drawChart(){
   g.strokeStyle=css('--accent');g.lineWidth=1.5;g.beginPath();let on=false;for(let i=st;i<s.R.length;i++){if(s.R[i]==null)continue;const X=x(i),Y=ry(s.R[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();
   g.fillStyle=css('--mute');g.fillText(s.dates[st],4,Hh-2);const lt=s.dates[s.dates.length-1];g.fillText(lt,W-pad-g.measureText(lt).width,Hh-2);
 }
-function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:(d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' '))(new Date())});store.set('tc_wl',wl);renderWl();}}
+function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{err:null,close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:(d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' '))(new Date())});store.set('tc_wl',wl);renderWl();}}
 function renderWl(){
   $('wlEmpty').hidden=wl.length>0;
-  $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px">${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
+  $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px"${w.err?` title="${esc(w.err)}"`:''}>${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
 }
 $('wl').addEventListener('click',e=>{const o=e.target.dataset.open,d=e.target.dataset.del;if(o){e.preventDefault();$('ticker').value=o;check();}if(d!=null){wl.splice(+d,1);store.set('tc_wl',wl);renderWl();}});
-$('addWl').onclick=()=>{const s=$('ticker').value.trim().toUpperCase();if(!s||wl.some(w=>w.sym===s))return;wl.push({sym:s});store.set('tc_wl',wl);renderWl();check();};
-$('scan').onclick=async()=>{const b=$('scan');b.disabled=true;for(let i=0;i<wl.length;i++){b.textContent=`Scanning ${i+1}/${wl.length}…`;try{const d=await getBars(wl[i].sym);updateWl(wl[i].sym,analyze(d.bars));}catch(e){wl[i].verdict='Error';wl[i].cls='hold';renderWl();}if(cfg.src==='fmp')await new Promise(r=>setTimeout(r,400));}b.disabled=false;b.textContent='Scan all';};
+let scanning=false;
+async function scanList(syms){
+  if(scanning||!syms.length)return;scanning=true;
+  const b=$('scan');b.disabled=true;$('addWl').disabled=true;
+  for(let i=0;i<syms.length;i++){
+    const it=wl.find(w=>w.sym===syms[i]);if(!it)continue;
+    b.textContent=`Scanning ${i+1}/${syms.length}…`;
+    try{const d=await getBars(it.sym);updateWl(it.sym,analyze(d.bars));}
+    catch(e){it.verdict='Error';it.cls='hold';it.err=e.message||String(e);store.set('tc_wl',wl);renderWl();}
+    await new Promise(r=>setTimeout(r,cfg.src==='fmp'?400:150));
+  }
+  b.disabled=false;b.textContent='Scan all';$('addWl').disabled=false;scanning=false;
+}
+$('addWl').onclick=()=>{
+  $('err').textContent='';$('msg').textContent='';
+  const{ok,bad}=parseTickers($('ticker').value);
+  if(!ok.length){if(bad.length)$('err').textContent='No valid tickers found.';return;}
+  const added=ok.filter(s=>!wl.some(w=>w.sym===s)),dupes=ok.filter(s=>!added.includes(s));
+  added.forEach(s=>wl.push({sym:s}));store.set('tc_wl',wl);renderWl();
+  if(ok.length===1&&!bad.length){check();return;}
+  const parts=[];
+  if(added.length)parts.push(`Added ${added.length}: ${added.join(', ')}.`);
+  if(dupes.length)parts.push(`Already on the watchlist: ${dupes.join(', ')}.`);
+  if(bad.length)parts.push(`Skipped (not a ticker): ${bad.join(', ')}.`);
+  $('msg').textContent=parts.join(' ');
+  if(added.length){$('ticker').value='';scanList(added);}
+};
+$('scan').onclick=()=>scanList(wl.map(w=>w.sym));
 $('go').onclick=check;$('ticker').addEventListener('keydown',e=>{if(e.key==='Enter')check();});
 $('src').value=cfg.src;$('workerUrl').value=cfg.workerUrl;$('fmpKey').value=cfg.fmpKey;
 $('save').onclick=()=>{cfg={src:$('src').value,workerUrl:$('workerUrl').value.trim(),fmpKey:$('fmpKey').value.trim()};store.set('tc_cfg',cfg);$('saved').textContent='Saved.';setTimeout(()=>$('saved').textContent='',2000);};
