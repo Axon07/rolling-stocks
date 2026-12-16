@@ -50,7 +50,7 @@ details summary{cursor:pointer;font-weight:600}
 <body>
 <main>
   <h1>The Rolling Stocks</h1>
-  <p class="sub">Scores a stock against a trend-following technical rule set: 200-day trend first, then RSI, MACD, stochastics, money flow and divergences.</p>
+  <p class="sub">Scores a stock against a trend-following technical rule set on the weekly chart: trend first (highs and lows, 200-day), then money flow, then momentum as supporting evidence.</p>
 
   <div class="card">
     <div class="row">
@@ -70,7 +70,7 @@ details summary{cursor:pointer;font-weight:600}
     </div>
     <div class="grid" id="rStats"></div>
     <div style="margin-top:16px"><canvas id="chart" height="320"></canvas></div>
-    <div class="legend"><span><i style="background:var(--price)"></i>Close</span><span><i style="background:var(--c50)"></i>50-day</span><span><i style="background:var(--c200)"></i>200-day</span><span><i style="background:var(--accent)"></i>RSI(14)</span></div>
+    <div class="legend"><span><i style="background:var(--price)"></i>Weekly close</span><span><i style="background:var(--c200)"></i>40-week (≈200-day)</span><span><i style="background:var(--buy);height:8px;width:8px;border-radius:50%"></i>Swing low</span><span><i style="background:var(--sell);height:8px;width:8px;border-radius:50%"></i>Swing high</span><span><i style="background:var(--accent)"></i>Weekly RSI(14)</span></div>
     <ul class="reasons" id="rReasons"></ul>
   </div>
 
@@ -109,83 +109,131 @@ function sma(a,n){const o=Array(a.length).fill(null);let s=0;for(let i=0;i<a.len
 function smaNullable(a,n){const o=Array(a.length).fill(null);for(let i=0;i<a.length;i++){if(i<n-1)continue;let s=0,ok=true;for(let j=i-n+1;j<=i;j++){if(a[j]==null){ok=false;break;}s+=a[j];}if(ok)o[i]=s/n;}return o;}
 function ema(a,n){const o=Array(a.length).fill(null);const k=2/(n+1);let p=null,start=a.findIndex(v=>v!=null);if(start<0)return o;let s=0,c=0;for(let i=start;i<a.length;i++){if(p==null){s+=a[i];c++;if(c===n){p=s/n;o[i]=p;}}else{p=a[i]*k+p*(1-k);o[i]=p;}}return o;}
 function rsi(c,n=14){const o=Array(c.length).fill(null);if(c.length<=n)return o;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];if(d>0)g+=d;else l-=d;}g/=n;l/=n;o[n]=l===0?100:100-100/(1+g/l);for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+(d>0?d:0))/n;l=(l*(n-1)+(d<0?-d:0))/n;o[i]=l===0?100:100-100/(1+g/l);}return o;}
-function macd(c){const e12=ema(c,12),e26=ema(c,26);const m=c.map((_,i)=>e12[i]!=null&&e26[i]!=null?e12[i]-e26[i]:null);const sig=ema(m,9);const h=m.map((v,i)=>v!=null&&sig[i]!=null?v-sig[i]:null);return{m,sig,h};}
+function macd(c){const e12=ema(c,12),e26=ema(c,26);const m=c.map((_,i)=>e12[i]!=null&&e26[i]!=null?e12[i]-e26[i]:null);const sig=ema(m,9);return{m,sig};}
 function stoch(h,l,c,n=14){const raw=c.map((v,i)=>{if(i<n-1)return null;let hh=-Infinity,ll=Infinity;for(let j=i-n+1;j<=i;j++){hh=Math.max(hh,h[j]);ll=Math.min(ll,l[j]);}return hh===ll?50:(v-ll)/(hh-ll)*100;});const k=smaNullable(raw,3);const d=smaNullable(k,3);return{k,d};}
-function mfi(h,l,c,v,n=14){const tp=c.map((x,i)=>(h[i]+l[i]+x)/3);const o=Array(c.length).fill(null);for(let i=n;i<c.length;i++){let p=0,q=0;for(let j=i-n+1;j<=i;j++){const f=tp[j]*v[j];if(tp[j]>tp[j-1])p+=f;else if(tp[j]<tp[j-1])q+=f;}o[i]=q===0?100:100-100/(1+p/q);}return o;}
+// Accumulation/Distribution line: running total of volume weighted by where the close sits in the bar's range
+function adLine(h,l,c,v){const mfv=c.map((x,i)=>{const r=h[i]-l[i];return r>0?((x-l[i])-(h[i]-x))/r*v[i]:0;});let s=0;return{ad:mfv.map(x=>s+=x),mfv};}
+// Chaikin Money Flow: momentum of the A/D line over n bars
+function cmf(mfv,v,n=20){const o=Array(v.length).fill(null);for(let i=n-1;i<v.length;i++){let a=0,b=0;for(let j=i-n+1;j<=i;j++){a+=mfv[j];b+=v[j];}o[i]=b>0?a/b:0;}return o;}
 function pivots(arr,k,type){const out=[];for(let i=k;i<arr.length-k;i++){let ok=true;for(let j=i-k;j<=i+k;j++){if(j===i)continue;if(type==='low'?arr[j]<arr[i]||(j<i&&arr[j]===arr[i]):arr[j]>arr[i]||(j<i&&arr[j]===arr[i])){ok=false;break;}}if(ok)out.push(i);}return out;}
+// how many bars in a row, counting back from the latest, satisfy pred
+function runLen(n,pred){let k=0;for(let i=n;i>=0&&pred(i);i--)k++;return k;}
+// daily bars -> weekly bars (weeks start Monday; the current week may be partial)
+function toWeekly(bars){const out=[];let cur=null,key=null;for(const b of bars){const d=new Date(b.date+'T00:00:00Z');const k=new Date(d.getTime()-((d.getUTCDay()+6)%7)*864e5).toISOString().slice(0,10);if(k!==key){if(cur)out.push(cur);key=k;cur={date:b.date,open:b.open,high:b.high,low:b.low,close:b.close,volume:b.volume||0};}else{cur.high=Math.max(cur.high,b.high);cur.low=Math.min(cur.low,b.low);cur.close=b.close;cur.volume+=b.volume||0;cur.date=b.date;}}if(cur)out.push(cur);return out;}
 
-/* ---------- rule set ---------- */
+/* ---------- rule set ----------
+   Order of importance: (1) trend = weekly highs/lows + position vs the 200-day,
+   (2) money flow, (3) momentum oscillators as supporting evidence only.
+   Breaks and breakouts need 3 closes (the three-bar rule) unless the move is very fast.
+   The verdict is capped at Hold when the trend isn't confirmed, so oscillators can't outvote it. */
+const RECENT_WIN=3;
 function analyze(bars){
   if(bars.length<230)throw new Error('Not enough price history ('+bars.length+' days). Need at least ~230 trading days for the 200-day average.');
-  const C=bars.map(b=>b.close),H=bars.map(b=>b.high),L=bars.map(b=>b.low),V=bars.map(b=>b.volume||0);
-  const n=C.length-1;
-  const s50=sma(C,50),s200=sma(C,200),R=rsi(C),M=macd(C),S=stoch(H,L,C),F=mfi(H,L,C,V);
+  const C=bars.map(b=>b.close);
+  const n=C.length-1,close=C[n];
+  const s200=sma(C,200);
+  const W=toWeekly(bars);
+  if(W.length<60)throw new Error('Not enough weekly history ('+W.length+' weeks). Need at least ~60 weeks.');
+  const WC=W.map(b=>b.close),WH=W.map(b=>b.high),WL=W.map(b=>b.low),WV=W.map(b=>b.volume||0);
+  const m=WC.length-1;
+  const w40=sma(WC,40),R=rsi(WC),M=macd(WC),S=stoch(WH,WL,WC),A=adLine(WH,WL,WC,WV),F=cmf(A.mfv,WV,20);
   const reasons=[];const add=(pts,txt,group)=>reasons.push({pts,txt,group});
-  const close=C[n];
+  const plural=(k,w)=>k+' '+w+(k===1?'':'s');
 
-  // --- 1. Trend (the core of the method) ---
-  const above200=close>s200[n];
-  add(above200?2:-2,above200?'Price is above the 200-day average (long-term uptrend)':'Price is below the 200-day average (long-term downtrend)','Trend');
-  add(s50[n]>s200[n]?1:-1,s50[n]>s200[n]?'50-day is above the 200-day':'50-day is below the 200-day','Trend');
-  const slope=s200[n]-s200[n-20];
-  add(slope>0?1:-1,slope>0?'200-day average is rising':'200-day average is falling','Trend');
+  // --- 1. Trend: 200-day position with the three-bar rule ---
+  const daysAbove=runLen(n,i=>s200[i]!=null&&C[i]>=s200[i]);
+  const daysBelow=runLen(n,i=>s200[i]!=null&&C[i]<s200[i]);
+  const above=daysAbove>0,confAbove=daysAbove>=3,confBelow=daysBelow>=3;
+  const pct200=(close/s200[n]-1)*100;
+  const cnt=k=>k>=60?'60+':String(k);
+  if(confAbove)add(2,`Above the 200-day for ${cnt(daysAbove)} closes in a row`,'Trend');
+  else if(above)add(0,`Crossed above the 200-day ${plural(daysAbove,'day')} ago. Not confirmed yet; wait for 3 closes above`,'Trend');
+  else if(!confBelow)add(0,`Dipped under the 200-day (${plural(daysBelow,'day')}). Not confirmed yet; wait for 3 closes below`,'Trend');
+  else add(-2,`Below the 200-day for ${cnt(daysBelow)} closes in a row`,'Trend');
 
-  // days closed below/above 200
-  let daysBelow=0;for(let i=n;i>=0&&C[i]<s200[i];i--)daysBelow++;
-  let daysAbove=0;for(let i=n;i>=0&&s200[i]!=null&&C[i]>s200[i];i--)daysAbove++;
-  if(daysBelow>=3&&daysBelow<=15)add(-2,`Confirmed break of the 200-day: ${daysBelow} closes in a row below it`,'Trend');
-  else if(daysBelow>0&&daysBelow<3)add(0,`Just dipped under the 200-day (${daysBelow} day${daysBelow>1?'s':''}). Not confirmed yet; wait a few days`,'Trend');
-
-  // swing structure
-  const PL=pivots(L,5,'low').filter(i=>i<=n-5),PH=pivots(H,5,'high').filter(i=>i<=n-5);
-  const lastLow=PL.length?L[PL[PL.length-1]]:null;
-  if(lastLow!=null&&close<lastLow){
-    if(!above200)add(-2,`Broke the last swing low (${fmt(lastLow)}) while under the 200-day — trend-break sell condition`,'Trend');
-    else add(-1,`Broke the last swing low (${fmt(lastLow)})`,'Trend');
-  }
+  // --- weekly swing structure: higher highs / higher lows (the most important thing) ---
+  const PL=pivots(WL,2,'low'),PH=pivots(WH,2,'high');
+  let structure='unclear',brokeLow=false,brokeHigh=false,lastLow=null,lastHigh=null,hh=false,hl=false,lh=false,ll=false,fastBreak=false;
   if(PL.length>=2&&PH.length>=2){
-    const hl=L[PL.at(-1)]>L[PL.at(-2)],hh=H[PH.at(-1)]>H[PH.at(-2)];
-    if(hl&&hh)add(1,'Higher highs and higher lows','Trend');
-    else if(!hl&&!hh)add(-1,'Lower highs and lower lows','Trend');
+    lastLow=WL[PL.at(-1)];const prevLow=WL[PL.at(-2)];
+    lastHigh=WH[PH.at(-1)];const prevHigh=WH[PH.at(-2)];
+    const dBelowLow=runLen(n,i=>C[i]<lastLow),dAboveHigh=runLen(n,i=>C[i]>lastHigh);
+    fastBreak=dBelowLow>0&&dBelowLow<3&&close<lastLow*0.93; // rapid melt-down: don't wait the full three bars
+    brokeLow=dBelowLow>=3||fastBreak;
+    brokeHigh=dAboveHigh>=3;
+    ll=brokeLow||lastLow<prevLow; hl=!brokeLow&&lastLow>prevLow;
+    hh=brokeHigh||lastHigh>prevHigh; lh=!brokeHigh&&lastHigh<prevHigh;
+    structure=hh&&hl?'up':lh&&ll?'down':'mixed';
+  }
+  if(structure==='up')add(2,'Weekly chart: higher highs and higher lows'+(brokeHigh?` (closed above the last swing high of ${fmt(lastHigh)})`:''),'Trend');
+  else if(structure==='down')add(-2,'Weekly chart: lower highs and lower lows','Trend');
+  else if(structure==='mixed')add(0,'Weekly chart: no clean series of higher or lower highs/lows (sideways / consolidation; moving averages are less reliable here)','Trend');
+  else add(0,'Weekly chart: not enough swing points to judge highs and lows','Trend');
+  if(brokeLow&&structure!=='down')add(-1,`Closed below the last weekly swing low (${fmt(lastLow)})${fastBreak?' on a fast drop':' for 3+ days'}. Early warning`,'Trend');
+
+  // combined sell rule: lower high + lower low + confirmed break of the 200-day
+  // a rapid melt-down through the 200-day counts without waiting the full three bars
+  const fast200=daysBelow>0&&!confBelow&&pct200<=-7;
+  const broke200=confBelow||fast200;
+  const sellSignal=broke200&&(structure==='down'||fastBreak);
+  if(sellSignal)add(-3,fastBreak&&structure!=='down'?'Sell signal: rapid break of the last swing low and the 200-day; don\u2019t wait the full three bars on a melt-down':'Trend-break sell signal: lower high, lower low and a confirmed break of the 200-day','Trend');
+
+  // new uptrend after a downtrend: higher high, higher low and back above the 200-day
+  let below=0,tot=0;for(let i=n-120;i<=n-20;i++){if(i>=0&&s200[i]!=null){tot++;if(C[i]<s200[i])below++;}}
+  const wasDown=tot>40&&below/tot>0.7;
+  const newUp=wasDown&&confAbove&&structure==='up';
+  if(newUp)add(1,'New uptrend after a downtrend: higher high, higher low and back above the 200-day','Trend');
+
+  // 10% rule: stretched moves away from the 200-day tend not to last
+  if(pct200>=10)add(-0.5,`${pct200.toFixed(1)}% above the 200-day: stretched, pullback risk (10% rule)`,'Trend');
+  else if(pct200<=-10)add(0,`${pct200.toFixed(1)}% below the 200-day: stretched to the downside, a bounce is possible but the trend is still down`,'Trend');
+
+  // --- 2. Money flow (A/D line direction + Chaikin Money Flow) ---
+  const hasVol=WV.slice(-30).some(v=>v>0);
+  let adUp=null,f=null;
+  if(!hasVol)add(0,'No volume data for this ticker; money flow skipped','Money flow');
+  else{
+    const adNow=A.ad[m],adThen=A.ad[m-13];
+    adUp=adNow>adThen;
+    add(adUp?1:-1,adUp?'Accumulation/Distribution line rising over the last 13 weeks (money flowing in)':'Accumulation/Distribution line falling over the last 13 weeks (money flowing out)','Money flow');
+    f=F[m];const prev=F.slice(m-RECENT_WIN,m);
+    if(f>0&&Math.min(...prev)<0)add(1,`Chaikin Money Flow crossed above zero recently (${f.toFixed(2)})`,'Money flow');
+    else if(f<0&&Math.max(...prev)>0)add(-1,`Chaikin Money Flow crossed below zero recently (${f.toFixed(2)})`,'Money flow');
+    else if(f>0)add(0.5,`Chaikin Money Flow positive (${f.toFixed(2)})`,'Money flow');
+    else if(f<0)add(-0.5,`Chaikin Money Flow negative (${f.toFixed(2)})`,'Money flow');
   }
 
-  // contrarian breakout from a downtrend
-  if(above200&&daysAbove<=15){
-    let below=0,tot=0;for(let i=n-80;i<=n-20;i++){if(i>=0&&s200[i]!=null){tot++;if(C[i]<s200[i])below++;}}
-    if(tot>20&&below/tot>0.7)add(2,`Breaking out of a former downtrend: crossed above the 200-day ${daysAbove} day${daysAbove>1?'s':''} ago`,'Trend');
-  }
+  // --- 3. Momentum (weekly, supporting evidence only) ---
+  const mUp=M.m[m]>M.sig[m],fresh=mUp!==(M.m[m-1]>M.sig[m-1])||mUp!==(M.m[m-2]>M.sig[m-2]);
+  add(mUp?1:-1,`Weekly MACD ${mUp?'above':'below'} its signal line${fresh?' (fresh crossover)':''}`,'Momentum');
 
-  // --- 2. Momentum ---
-  const r=R[n],r3=R[n-3];
-  if(r<30)add(1,`RSI ${r.toFixed(0)}: oversold${above200?' inside an uptrend':' (contrarian buy zone, but trend is down)'}`,'Momentum');
-  else if(r>70)add(-1,`RSI ${r.toFixed(0)}: overbought`,'Momentum');
-  else if(above200&&r>=35&&r<=50&&r>r3)add(1,`RSI ${r.toFixed(0)} turning up from a pullback in an uptrend`,'Momentum');
-  else add(0,`RSI ${r.toFixed(0)}: neutral`,'Momentum');
+  const r=R[m],rp=R[m-1];
+  if(rp<30&&r>rp)add(1,`Weekly RSI ${r.toFixed(0)}: hooking up from oversold`,'Momentum');
+  else if(rp>70&&r<rp)add(-1,`Weekly RSI ${r.toFixed(0)}: hooking down from overbought`,'Momentum');
+  else if(r>70)add(0,`Weekly RSI ${r.toFixed(0)}: overbought, but that can last in a strong trend; wait for a hook down`,'Momentum');
+  else if(r<30)add(0,`Weekly RSI ${r.toFixed(0)}: oversold; wait for a hook up`,'Momentum');
+  else add(0,`Weekly RSI ${r.toFixed(0)}: neutral`,'Momentum');
 
-  const mUp=M.m[n]>M.sig[n];
-  add(mUp?1:-1,mUp?'MACD above its signal line (long-term momentum positive)':'MACD below its signal line (long-term momentum negative)','Momentum');
-  if(M.h[n]>M.h[n-1]&&M.h[n-1]>M.h[n-2])add(0.5,'MACD histogram rising','Momentum');
-  else if(M.h[n]<M.h[n-1]&&M.h[n-1]<M.h[n-2])add(-0.5,'MACD histogram falling','Momentum');
+  const k=S.k[m],kp=S.k[m-1];
+  if(kp<20&&k>kp&&k>S.d[m])add(0.5,`Weekly stochastics hooking up from oversold (${k.toFixed(0)})`,'Momentum');
 
-  const k=S.k[n],d=S.d[n],kp=S.k[n-1],dp=S.d[n-1];
-  if(k<20&&k>d&&kp<=dp)add(0.5,`Stochastics turning up from oversold (${k.toFixed(0)})`,'Momentum');
-  else if(k>80&&k<d&&kp>=dp)add(-0.5,`Stochastics rolling over from overbought (${k.toFixed(0)})`,'Momentum');
+  // divergences: RSI or MACD vs price at the last two weekly swing points (last year, latest within ~6 months)
+  const ph=PH.filter(i=>i>=m-52),pl=PL.filter(i=>i>=m-52);
+  if(ph.length>=2){const a=ph.at(-2),b=ph.at(-1);if(b>=m-26&&WH[b]>WH[a]){const by=[];if(R[b]<R[a]-2)by.push('RSI');if(M.m[a]!=null&&M.m[b]<M.m[a])by.push('MACD');if(by.length)add(-1,`Bearish divergence: price made a higher high but ${by.join(' and ')} made a lower high`,'Divergence');}}
+  if(pl.length>=2){const a=pl.at(-2),b=pl.at(-1);if(b>=m-26&&WL[b]<WL[a]){const by=[];if(R[b]>R[a]+2)by.push('RSI');if(M.m[a]!=null&&M.m[b]>M.m[a])by.push('MACD');if(by.length)add(1,`Bullish divergence: price made a lower low but ${by.join(' and ')} made a higher low`,'Divergence');}}
 
-  const f=F[n];
-  if(f!=null){if(f<20)add(0.5,`Money Flow ${f.toFixed(0)}: oversold`,'Momentum');else if(f>80)add(-0.5,`Money Flow ${f.toFixed(0)}: overbought`,'Momentum');}
-
-  // --- 3. Divergences (last ~90 days) ---
-  const ph=PH.filter(i=>i>=n-90),pl=PL.filter(i=>i>=n-90);
-  if(ph.length>=2){const a=ph.at(-2),b=ph.at(-1);if(H[b]>H[a]&&R[b]<R[a]-2)add(-1.5,'Bearish divergence: price made a higher high but RSI made a lower high','Divergence');}
-  if(pl.length>=2){const a=pl.at(-2),b=pl.at(-1);if(L[b]<L[a]&&R[b]>R[a]+2)add(1.5,'Bullish divergence: price made a lower low but RSI made a higher low','Divergence');}
-
+  // --- verdict ---
   const score=reasons.reduce((s,x)=>s+x.pts,0);
-  let verdict,cls;
-  if(score>=5){verdict='Strong Buy';cls='buy';}else if(score>=2){verdict='Buy';cls='buy';}
-  else if(score>-2){verdict='Hold';cls='hold';}else if(score>-5){verdict='Sell';cls='sell';}else{verdict='Strong Sell';cls='sell';}
+  let verdict=score>=6?'Strong Buy':score>=3?'Buy':score>-3?'Hold':score>-6?'Sell':'Strong Sell';
+  const trendOK=(confAbove||(!above&&!confBelow))&&structure!=='down'&&(!wasDown||structure==='up');
+  if(sellSignal){if(verdict!=='Strong Sell')verdict='Sell';}
+  else if(/Buy/.test(verdict)&&!trendOK){verdict='Hold';add(0,(wasDown&&confAbove&&structure!=='up'?'Capped at Hold: coming out of a downtrend, a buy needs a higher high and a higher low on the weekly chart as well as the 200-day. Indicators don\u2019t override the trend':'Capped at Hold: the trend isn\u2019t confirmed (needs 3+ closes above the 200-day and no lower highs/lower lows). Indicators don\u2019t override the trend'),'Verdict');}
+  else if(verdict==='Strong Buy'&&structure!=='up'){verdict='Buy';add(0,'Capped at Buy: no clear higher highs and higher lows on the weekly chart','Verdict');}
+  const cls=/Buy/.test(verdict)?'buy':/Sell/.test(verdict)?'sell':'hold';
+
   return{score,verdict,cls,reasons,close,date:bars[n].date,
-    stats:{s50:s50[n],s200:s200[n],pct200:(close/s200[n]-1)*100,rsi:r,macd:M.m[n],sig:M.sig[n],stochK:k,mfi:f},
-    series:{C,s50,s200,R,dates:bars.map(b=>b.date)}};
+    stats:{s200:s200[n],pct200,structure,rsi:r,macd:M.m[m],sig:M.sig[m],cmf:f,adUp},
+    series:{C:WC,ma:w40,R,dates:W.map(b=>b.date),H:WH,L:WL,PH,PL}};
 }
 function fmt(x){return x==null?'–':(Math.abs(x)>=1000?x.toFixed(0):x.toFixed(2));}
 </script>
@@ -201,7 +249,7 @@ const $=id=>document.getElementById(id);
 async function getBars(sym){
   if(cfg.src==='worker'){
     if(!cfg.workerUrl)throw new Error('Add your Worker URL in Data source settings first.');
-    const u=cfg.workerUrl.replace(/\/+$/,'')+'/?symbol='+encodeURIComponent(sym)+'&range=2y';
+    const u=cfg.workerUrl.replace(/\/+$/,'')+'/?symbol='+encodeURIComponent(sym)+'&range=5y';
     const r=await fetch(u);const j=await r.json().catch(()=>null);
     const res=j&&j.chart&&j.chart.result&&j.chart.result[0];
     if(!res){throw new Error((j&&j.chart&&j.chart.error&&j.chart.error.description)||('No data for '+sym+'. Check the ticker (TSX needs .TO).'));}
@@ -210,7 +258,7 @@ async function getBars(sym){
     return{bars,name:(res.meta&&(res.meta.longName||res.meta.shortName))||sym,currency:res.meta&&res.meta.currency};
   }
   if(!cfg.fmpKey)throw new Error('Add your FMP API key in Data source settings first.');
-  const from=new Date(Date.now()-760*864e5).toISOString().slice(0,10);
+  const from=new Date(Date.now()-1900*864e5).toISOString().slice(0,10);
   const r=await fetch('https://financialmodelingprep.com/stable/historical-price-eod/full?symbol='+encodeURIComponent(sym)+'&from='+from+'&apikey='+encodeURIComponent(cfg.fmpKey));
   const j=await r.json().catch(()=>null);
   if(!Array.isArray(j)||!j.length)throw new Error((j&&(j['Error Message']||j.message))||('No data for '+sym+' from FMP. The free plan may not cover this ticker.'));
@@ -233,7 +281,8 @@ async function check(){
     $('rBadge').className='badge b-'+a.cls;$('rBadge').textContent=a.verdict;
     $('rScore').textContent='Score '+(a.score>0?'+':'')+a.score.toFixed(1);
     const s=a.stats;
-    $('rStats').innerHTML=stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('50-day',fmt(s.s50))+stat('200-day',fmt(s.s200))+stat('RSI (14)',s.rsi.toFixed(0))+stat('MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2))+stat('Stochastic %K',s.stochK.toFixed(0))+stat('Money Flow',s.mfi==null?'–':s.mfi.toFixed(0));
+    const sl={up:'Higher highs / lows',down:'Lower highs / lows',mixed:'Sideways / mixed',unclear:'Unclear'}[s.structure];
+    $('rStats').innerHTML=stat('Weekly highs & lows',sl)+stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('200-day',fmt(s.s200))+stat('A/D line (13 wk)',s.adUp==null?'–':s.adUp?'Rising':'Falling')+stat('Chaikin MF (20 wk)',s.cmf==null?'–':s.cmf.toFixed(2))+stat('Weekly RSI (14)',s.rsi.toFixed(0))+stat('Weekly MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2));
     $('rReasons').innerHTML=a.reasons.map(r=>`<li><span class="pts ${r.pts>0?'pos':r.pts<0?'neg':'zero'}">${r.pts>0?'+':''}${r.pts}</span><span><b>${r.group}:</b> ${esc(r.txt)}</span></li>`).join('');
     lastSeries=a.series;drawChart();
     updateWl(sym,a);
@@ -244,18 +293,21 @@ function css(v){return getComputedStyle(document.documentElement).getPropertyVal
 function drawChart(){
   const s=lastSeries;if(!s)return;const cv=$('chart');const dpr=window.devicePixelRatio||1;
   const W=cv.clientWidth,Hh=320;cv.width=W*dpr;cv.height=Hh*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
-  const N=Math.min(260,s.C.length),st=s.C.length-N,pH=220,rTop=236,rH=76,pad=48;
-  const vals=[];for(let i=st;i<s.C.length;i++){vals.push(s.C[i]);if(s.s50[i]!=null)vals.push(s.s50[i]);if(s.s200[i]!=null)vals.push(s.s200[i]);}
+  const N=Math.min(156,s.C.length),st=s.C.length-N,pH=220,rTop=236,rH=76,pad=48;
+  const vals=[];for(let i=st;i<s.C.length;i++){vals.push(s.H[i],s.L[i]);if(s.ma[i]!=null)vals.push(s.ma[i]);}
   const mn=Math.min(...vals),mx=Math.max(...vals);const x=i=>((i-st)/(N-1))*(W-pad-4)+4,y=v=>8+(1-(v-mn)/(mx-mn||1))*(pH-16);
   g.strokeStyle=css('--line');g.fillStyle=css('--mute');g.font='11px system-ui';g.lineWidth=1;
   for(let t=0;t<=4;t++){const v=mn+(mx-mn)*t/4,yy=y(v);g.beginPath();g.moveTo(4,yy);g.lineTo(W-pad,yy);g.stroke();g.fillText(fmt(v),W-pad+4,yy+4);}
   const line=(arr,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();let on=false;for(let i=st;i<arr.length;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();};
-  line(s.s200,css('--c200'),2);line(s.s50,css('--c50'),1.5);line(s.C,css('--price'),1.5);
+  line(s.ma,css('--c200'),2);line(s.C,css('--price'),1.5);
+  const dot=(i,v,col,dy)=>{g.fillStyle=col;g.beginPath();g.arc(x(i),y(v)+dy,3.5,0,Math.PI*2);g.fill();};
+  s.PH.filter(i=>i>=st).forEach(i=>dot(i,s.H[i],css('--sell'),-5));
+  s.PL.filter(i=>i>=st).forEach(i=>dot(i,s.L[i],css('--buy'),5));
   const ry=v=>rTop+(1-v/100)*rH;g.strokeStyle=css('--line');g.lineWidth=1;[30,70].forEach(v=>{g.setLineDash([4,4]);g.beginPath();g.moveTo(4,ry(v));g.lineTo(W-pad,ry(v));g.stroke();g.setLineDash([]);g.fillStyle=css('--mute');g.fillText(v,W-pad+4,ry(v)+4);});
   g.strokeStyle=css('--accent');g.lineWidth=1.5;g.beginPath();let on=false;for(let i=st;i<s.R.length;i++){if(s.R[i]==null)continue;const X=x(i),Y=ry(s.R[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();
   g.fillStyle=css('--mute');g.fillText(s.dates[st],4,Hh-2);const lt=s.dates[s.dates.length-1];g.fillText(lt,W-pad-g.measureText(lt).width,Hh-2);
 }
-function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:new Date().toISOString().slice(0,16).replace('T',' ')});store.set('tc_wl',wl);renderWl();}}
+function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:(d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' '))(new Date())});store.set('tc_wl',wl);renderWl();}}
 function renderWl(){
   $('wlEmpty').hidden=wl.length>0;
   $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px">${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
