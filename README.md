@@ -16,10 +16,30 @@ Every rule that fires is listed with its points, alongside a weekly chart with t
 
 ## Setup
 
-Browsers can't fetch Yahoo Finance data directly, so the page reads prices through a tiny Cloudflare Worker (free tier is plenty).
+Browsers can't fetch Yahoo Finance data directly, so the page reads prices through a tiny Cloudflare Worker. The free plan (100,000 requests a day) is plenty, and responses are cached for 15 minutes.
 
-1. In the Cloudflare dashboard: **Workers & Pages → Create → Worker**, paste in `worker.js`, and deploy.
-2. Open the page, expand **Data source settings**, paste your Worker URL, and save.
+### 1. Create the Worker
+
+1. Sign in to the [Cloudflare dashboard](https://dash.cloudflare.com) (a free account works) and open **Workers & Pages** from the sidebar (under **Compute**).
+2. Click **Create application → Start with Hello World!**
+   (Cloudflare now calls Workers "applications"; there's no separate "Create Worker" button.)
+3. Give it a name, e.g. `rolling-stocks-data`, and click **Deploy**. Ignore the sample code.
+4. Click **Edit code**, delete everything in the editor, paste in the full contents of [`worker.js`](worker.js), and click **Deploy** again.
+5. Copy the Worker's URL. It looks like `https://rolling-stocks-data.<your-subdomain>.workers.dev`.
+
+### 2. Test it
+
+Open this in your browser (with your own URL):
+
+```
+https://rolling-stocks-data.<your-subdomain>.workers.dev/?symbol=AAPL&range=5y
+```
+
+You should see a long block of JSON price data. `{"chart":{"error":{"description":"Bad or missing symbol"}}}` means the Worker is running but the `symbol=` part is missing or mistyped.
+
+### 3. Connect the page
+
+Open The Rolling Stocks, expand **Data source settings**, paste the Worker URL into **Worker URL**, and click **Save settings**. The URL is saved only in your browser, so anyone you share the page with can use your Worker URL or deploy their own.
 
 US tickers have no suffix (`AAPL`). TSX tickers end in `.TO` (`SHOP.TO`), TSX Venture in `.V`.
 
