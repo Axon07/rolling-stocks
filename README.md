@@ -8,6 +8,8 @@ Rules, in order of importance:
 2. **Money flow:** direction of the Accumulation/Distribution line and Chaikin Money Flow.
 3. **Momentum (supporting only):** weekly MACD vs. its signal line, RSI (14) hooks off overbought/oversold, stochastic hooks off oversold, and RSI/MACD divergences.
 
+**14-day support / resistance** (lowest low / highest high of the previous 14 trading days) is shown on the chart and in the stats for reference. It isn't scored: a backtest on eight stocks from Oct 2022 to Dec 2026 found no edge in buying at the 14-day low or selling at the 14-day high, and the levels broke about a third of the time.
+
 Momentum can't override the trend: the verdict is capped at Hold unless price has held above the 200-day for three closes and the weekly chart isn't making lower highs and lower lows.
 
 Every rule that fires is listed with its points, alongside a weekly chart with the 40-week (≈200-day) average, swing highs/lows and RSI. There's also a watchlist with a "Scan all" button. Settings and the watchlist live only in your browser's local storage.
