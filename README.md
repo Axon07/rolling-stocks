@@ -1,12 +1,16 @@
 # The Rolling Stocks
 
-A single-page technical stock checker. Type in a ticker (US or TSX) and get a Buy / Hold / Sell score based on a trend-following rule set:
+A single-page technical stock checker. Type in a ticker (US or TSX) and get a Buy / Hold / Sell score based on a trend-following rule set. Analysis runs on the **weekly** chart, built from five years of daily prices.
 
-- **Trend:** price vs. the 200-day average, 50-day vs. 200-day, slope of the 200-day, confirmed 200-day breaks, swing-low breaks, higher highs / higher lows, breakouts from a former downtrend
-- **Momentum:** RSI (14), MACD, stochastics, money flow index
-- **Divergences:** RSI vs. price
+Rules, in order of importance:
 
-Every rule that fires is listed with its points, alongside a chart of price, the 50/200-day averages and RSI. There's also a watchlist with a "Scan all" button. Settings and the watchlist live only in your browser's local storage.
+1. **Trend:** weekly higher highs / higher lows (or lower highs / lower lows), and price position vs. the 200-day simple moving average. Breaks and breakouts need three closes to count (the three-bar rule), unless the move is very fast. A lower high, a lower low and a confirmed 200-day break together give a sell signal. Moves 10%+ away from the 200-day are flagged as stretched.
+2. **Money flow:** direction of the Accumulation/Distribution line and Chaikin Money Flow.
+3. **Momentum (supporting only):** weekly MACD vs. its signal line, RSI (14) hooks off overbought/oversold, stochastic hooks off oversold, and RSI/MACD divergences.
+
+Momentum can't override the trend: the verdict is capped at Hold unless price has held above the 200-day for three closes and the weekly chart isn't making lower highs and lower lows.
+
+Every rule that fires is listed with its points, alongside a weekly chart with the 40-week (≈200-day) average, swing highs/lows and RSI. There's also a watchlist with a "Scan all" button. Settings and the watchlist live only in your browser's local storage.
 
 ## Setup
 
@@ -21,7 +25,7 @@ A Financial Modeling Prep free key is supported as a fallback for US tickers.
 
 ## Disclaimer
 
-Educational tool, not financial advice. It scores mechanical rules only; chart patterns, sentiment and seasonality are not included.
+Educational tool, not financial advice. It scores mechanical rules only; chart patterns, trading ranges, trendlines, fundamentals, sentiment and seasonality are not included.
 
 ## License
 
