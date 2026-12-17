@@ -45,6 +45,17 @@ details summary{cursor:pointer;font-weight:600}
 .settings input,.settings select{width:100%}
 .foot{color:var(--mute);font-size:12px;margin-top:20px}
 .tablewrap{overflow-x:auto}
+.hzbox{margin-top:16px}
+.hzbox table td,.hzbox table th{text-align:right;cursor:pointer}
+.hzbox table td:first-child,.hzbox table th:first-child{text-align:left;cursor:default;color:var(--mute)}
+.hzbox .sel{background:var(--bg)}
+.up{color:var(--buy)}.down{color:var(--sell)}.side,.turnUp,.turnDown{color:var(--hold)}
+.rng{display:inline-block;width:56px;height:6px;background:var(--line);border-radius:3px;position:relative;vertical-align:middle;margin-right:6px}
+.rng i{position:absolute;top:-2px;width:3px;height:10px;background:var(--ink);margin-left:-1px;border-radius:1px}
+.seg{margin-top:16px;gap:6px}
+.seg button{padding:4px 11px;font-size:13px;background:transparent;color:var(--accent);border:1px solid var(--line)}
+.seg button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.hzsum{margin-top:8px;font-size:14px}
 </style>
 </head>
 <body>
@@ -70,8 +81,10 @@ details summary{cursor:pointer;font-weight:600}
       <span id="rScore" class="hint" style="margin:0"></span>
     </div>
     <div class="grid" id="rStats"></div>
-    <div style="margin-top:16px"><canvas id="chart" height="320"></canvas></div>
-    <div class="legend"><span><i style="background:var(--price)"></i>Weekly close</span><span><i style="background:var(--c200)"></i>40-week (≈200-day)</span><span><i style="background:var(--buy);height:8px;width:8px;border-radius:50%"></i>Swing low</span><span><i style="background:var(--sell);height:8px;width:8px;border-radius:50%"></i>Swing high</span><span><i style="background:repeating-linear-gradient(90deg,var(--buy) 0 5px,transparent 5px 8px)"></i>14-day support</span><span><i style="background:repeating-linear-gradient(90deg,var(--sell) 0 5px,transparent 5px 8px)"></i>14-day resistance</span><span><i style="background:var(--accent)"></i>Weekly RSI(14)</span></div>
+    <div class="hzbox"><b>Time horizons</b> <span class="hint">(context only, not part of the score; click a column to chart it)</span><div class="tablewrap" id="rHz"></div><div id="rHzSum" class="hzsum"></div></div>
+    <div class="row seg" id="hzBtns"><span class="hint" style="margin:0 4px 0 0">Chart:</span><button data-hz="2W">2 wk</button><button data-hz="12W">12 wk</button><button data-hz="32W">32 wk</button><button data-hz="3Y">3 yr</button></div>
+    <div style="margin-top:10px"><canvas id="chart" height="320"></canvas></div>
+    <div class="legend" id="legend"></div>
     <ul class="reasons" id="rReasons"></ul>
   </div>
 
@@ -80,7 +93,7 @@ details summary{cursor:pointer;font-weight:600}
       <b>Watchlist</b>
       <button id="scan" class="ghost">Scan all</button>
     </div>
-    <div class="tablewrap"><table id="wl"><thead><tr><th>Ticker</th><th>Close</th><th>Verdict</th><th>Score</th><th>Checked</th><th></th></tr></thead><tbody></tbody></table></div>
+    <div class="tablewrap"><table id="wl"><thead><tr><th>Ticker</th><th>Close</th><th>Verdict</th><th>Score</th><th title="Trend over 2, 12 and 32 weeks">2W · 12W · 32W</th><th>Checked</th><th></th></tr></thead><tbody></tbody></table></div>
     <div id="wlEmpty" class="hint">Nothing here yet. Type one or more tickers above (e.g. <i>AAPL, CNQ.TO, RY.TO</i>) and press “+ Watchlist”.</div>
   </div>
 
@@ -128,6 +141,7 @@ function toWeekly(bars){const out=[];let cur=null,key=null;for(const b of bars){
    Breaks and breakouts need 3 closes (the three-bar rule) unless the move is very fast.
    The verdict is capped at Hold when the trend isn't confirmed, so oscillators can't outvote it. */
 const RECENT_WIN=3;
+const HORIZONS=[{key:'2W',label:'2 weeks',d:10},{key:'12W',label:'12 weeks',d:60},{key:'32W',label:'32 weeks',d:160}];
 function analyze(bars){
   if(bars.length<230)throw new Error('Not enough price history ('+bars.length+' days). Need at least ~230 trading days for the 200-day average.');
   const C=bars.map(b=>b.close);
@@ -242,9 +256,33 @@ function analyze(bars){
   else if(verdict==='Strong Buy'&&structure!=='up'){verdict='Buy';add(0,'Capped at Buy: no clear higher highs and higher lows on the weekly chart','Verdict');}
   const cls=/Buy/.test(verdict)?'buy':/Sell/.test(verdict)?'sell':'hold';
 
-  return{score,verdict,cls,reasons,close,date:bars[n].date,
+  // --- time horizons (context only, not scored) ---
+  // trend per window: price vs its own moving average, and whether that average is rising
+  const daily={dates:bars.map(b=>b.date),C,H:Hd,L:Ld,s200,R:rsi(C),ma:{}};
+  const horizons=HORIZONS.map(h=>{
+    const ma=sma(C,h.d);daily.ma[h.key]=ma;
+    const lag=Math.max(2,Math.round(h.d/4)),m0=ma[n],m1=ma[n-lag];
+    const hi=Math.max(...Hd.slice(n-h.d+1)),lo=Math.min(...Ld.slice(n-h.d+1));
+    // flat band around the average widens with the window (0.5% at 2 weeks, ~2% at 32 weeks)
+    const band=0.005*Math.sqrt(h.d/10),dev=close/m0-1;
+    const trend=Math.abs(dev)<band?'side':dev>0?(m0>m1?'up':'turnUp'):(m0<m1?'down':'turnDown');
+    return{...h,chg:close/C[n-h.d]-1,ma:m0,maRising:m0>m1,trend,hi,lo,pos:hi>lo?(close-lo)/(hi-lo)*100:50};
+  });
+  const [t2,t12,t32]=horizons.map(h=>h.trend);
+  const sDown=t2==='down'||t2==='turnDown',sUp=t2==='up'||t2==='turnUp';
+  let hzSummary;
+  if(t2===t12&&t12===t32&&(t2==='up'||t2==='down'))hzSummary=`${t2==='up'?'Up':'Down'} on all three horizons: the short-term move agrees with the longer trend.`;
+  else if(t32==='up'&&sDown)hzSummary='Short-term dip within a longer uptrend. Watch whether it holds support and turns back up.';
+  else if(t32==='down'&&sUp)hzSummary='Short-term bounce within a longer downtrend. Bounces in a downtrend often stall at resistance.';
+  else if(t32==='turnDown')hzSummary='Longer trend weakening: price has dropped below a 32-week average that is still rising'+(sDown?', and the short term is falling too.':'.');
+  else if(t32==='turnUp')hzSummary='Longer trend may be turning up: price is back above a 32-week average that is still falling'+(sUp?', and the short term is rising too.':'.');
+  else if(t32==='up')hzSummary='Longer trend up; the shorter horizons are sideways or mixed.';
+  else if(t32==='down')hzSummary='Longer trend down; the shorter horizons are sideways or mixed.';
+  else hzSummary='Price is sitting on its 32-week average: no clear longer trend.';
+
+  return{score,verdict,cls,reasons,close,date:bars[n].date,horizons,hzSummary,
     stats:{s200:s200[n],pct200,sup14,res14,structure,rsi:r,macd:M.m[m],sig:M.sig[m],cmf:f,adUp},
-    series:{sup14,res14,C:WC,ma:w40,R,dates:W.map(b=>b.date),H:WH,L:WL,PH,PL}};
+    series:{daily,sup14,res14,C:WC,ma:w40,R,dates:W.map(b=>b.date),H:WH,L:WL,PH,PL}};
 }
 function fmt(x){return x==null?'–':(Math.abs(x)>=1000?x.toFixed(0):x.toFixed(2));}
 </script>
@@ -282,7 +320,22 @@ async function getBars(sym){
 /* ---------- UI ---------- */
 function stat(k,v){return `<div class="stat"><div class="k">${k}</div><div class="v">${v}</div></div>`;}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-let lastSeries=null;
+let lastA=null;
+let hz=store.get('tc_hz','3Y');if(!['2W','12W','32W','3Y'].includes(hz))hz='3Y';
+const ARROW={up:'\u25B2',down:'\u25BC',side:'\u2192',turnUp:'\u2197',turnDown:'\u2198'},TWORD={up:'Up',down:'Down',side:'Sideways',turnUp:'Turning up',turnDown:'Turning down'};
+function renderHz(a){
+  const H=a.horizons,c=h=>h.key===hz?' class="sel"':'';
+  const row=(k,f)=>`<tr><td>${k}</td>${H.map(h=>`<td data-hz="${h.key}"${c(h)}>${f(h)}</td>`).join('')}</tr>`;
+  $('rHz').innerHTML=`<table><thead><tr><th></th>${H.map(h=>`<th data-hz="${h.key}"${c(h)}>${h.label}<div class="hint" style="margin:0;font-weight:400">${h.d} trading days</div></th>`).join('')}</tr></thead><tbody>`+
+    row('Trend',h=>`<b class="${h.trend}">${ARROW[h.trend]} ${TWORD[h.trend]}</b>`)+
+    row('Change',h=>`<span class="${h.chg>0?'pos':h.chg<0?'neg':'zero'}">${h.chg>0?'+':''}${(h.chg*100).toFixed(1)}%</span>`)+
+    row('Moving average',h=>`${fmt(h.ma)} <span class="hint">${h.maRising?'rising':'falling'}</span>`)+
+    row('Low – high',h=>`${fmt(h.lo)} – ${fmt(h.hi)}`)+
+    row('Position in range',h=>`<span class="rng" title="0% = window low, 100% = window high"><i style="left:${h.pos.toFixed(0)}%"></i></span>${h.pos.toFixed(0)}%`)+
+    `</tbody></table>`;
+  $('rHzSum').textContent=a.hzSummary;
+}
+function setHz(k){hz=k;store.set('tc_hz',hz);document.querySelectorAll('#hzBtns button').forEach(b=>b.classList.toggle('on',b.dataset.hz===hz));if(lastA){renderHz(lastA);drawChart();}}
 function parseTickers(str){
   const all=String(str||'').toUpperCase().split(/[\s,;]+/).filter(Boolean);
   const ok=[],bad=[];
@@ -307,35 +360,63 @@ async function check(){
     const sl={up:'Higher highs / lows',down:'Lower highs / lows',mixed:'Sideways / mixed',unclear:'Unclear'}[s.structure];
     $('rStats').innerHTML=stat('Weekly highs & lows',sl)+stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('200-day',fmt(s.s200))+stat('14-day support / resist.',fmt(s.sup14)+' / '+fmt(s.res14))+stat('A/D line (13 wk)',s.adUp==null?'–':s.adUp?'Rising':'Falling')+stat('Chaikin MF (20 wk)',s.cmf==null?'–':s.cmf.toFixed(2))+stat('Weekly RSI (14)',s.rsi.toFixed(0))+stat('Weekly MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2));
     $('rReasons').innerHTML=a.reasons.map(r=>`<li><span class="pts ${r.pts>0?'pos':r.pts<0?'neg':'zero'}">${r.pts>0?'+':''}${r.pts}</span><span><b>${r.group}:</b> ${esc(r.txt)}</span></li>`).join('');
-    lastSeries=a.series;drawChart();
+    lastA=a;renderHz(a);setHz(hz);
     updateWl(sym,a);
   }catch(e){$('err').textContent=e.message||String(e);}
   finally{$('go').disabled=false;$('go').textContent='Check';}
 }
 function css(v){return getComputedStyle(document.documentElement).getPropertyValue(v).trim();}
-function drawChart(){
-  const s=lastSeries;if(!s)return;const cv=$('chart');const dpr=window.devicePixelRatio||1;
-  const W=cv.clientWidth,Hh=320;cv.width=W*dpr;cv.height=Hh*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
-  const N=Math.min(156,s.C.length),st=s.C.length-N,pH=220,rTop=236,rH=76,pad=48;
-  const vals=[];for(let i=st;i<s.C.length;i++){vals.push(s.H[i],s.L[i]);if(s.ma[i]!=null)vals.push(s.ma[i]);}
-  vals.push(s.sup14,s.res14);const mn=Math.min(...vals),mx=Math.max(...vals);const x=i=>((i-st)/(N-1))*(W-pad-4)+4,y=v=>8+(1-(v-mn)/(mx-mn||1))*(pH-16);
+function legend(items){$('legend').innerHTML=items.map(([col,txt,kind])=>`<span><i style="background:${kind==='dash'?`repeating-linear-gradient(90deg,${col} 0 5px,transparent 5px 8px)`:col}${kind==='dot'?';height:8px;width:8px;border-radius:50%':''}"></i>${txt}</span>`).join('');}
+// generic price + RSI plot. o: {C,H,L,R,dates,st,lines:[{a,col,w,scale}],levels:[{v,col,from}],dots:[{i,v,col,dy}]}
+function plot(o){
+  const cv=$('chart'),dpr=window.devicePixelRatio||1,W=cv.clientWidth,Hh=320;cv.width=W*dpr;cv.height=Hh*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);g.clearRect(0,0,W,Hh);
+  const end=o.C.length-1,st=o.st,N=end-st+1,pH=220,rTop=236,rH=76,pad=48,pw=W-pad-12;
+  const vals=[];for(let i=st;i<=end;i++){vals.push(o.H[i],o.L[i]);for(const l of o.lines)if(l.scale!==false&&l.a[i]!=null)vals.push(l.a[i]);}
+  for(const l of o.levels)vals.push(l.v);
+  let mn=Math.min(...vals),mx=Math.max(...vals);const padv=(mx-mn||mx*0.02)*0.04;mn-=padv;mx+=padv;
+  const x=i=>N>1?6+((i-st)/(N-1))*pw:6+pw/2,y=v=>8+(1-(v-mn)/(mx-mn))*(pH-16);
   g.strokeStyle=css('--line');g.fillStyle=css('--mute');g.font='11px system-ui';g.lineWidth=1;
-  for(let t=0;t<=4;t++){const v=mn+(mx-mn)*t/4,yy=y(v);g.beginPath();g.moveTo(4,yy);g.lineTo(W-pad,yy);g.stroke();g.fillText(fmt(v),W-pad+4,yy+4);}
-  const line=(arr,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();let on=false;for(let i=st;i<arr.length;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();};
-  line(s.ma,css('--c200'),2);line(s.C,css('--price'),1.5);
-  const lvl=(v,col)=>{const x0=x(Math.max(st,s.C.length-4)),yy=y(v);g.strokeStyle=col;g.lineWidth=1.5;g.setLineDash([5,3]);g.beginPath();g.moveTo(x0,yy);g.lineTo(W-pad,yy);g.stroke();g.setLineDash([]);};
-  lvl(s.res14,css('--sell'));lvl(s.sup14,css('--buy'));
-  const dot=(i,v,col,dy)=>{g.fillStyle=col;g.beginPath();g.arc(x(i),y(v)+dy,3.5,0,Math.PI*2);g.fill();};
-  s.PH.filter(i=>i>=st).forEach(i=>dot(i,s.H[i],css('--sell'),-5));
-  s.PL.filter(i=>i>=st).forEach(i=>dot(i,s.L[i],css('--buy'),5));
-  const ry=v=>rTop+(1-v/100)*rH;g.strokeStyle=css('--line');g.lineWidth=1;[30,70].forEach(v=>{g.setLineDash([4,4]);g.beginPath();g.moveTo(4,ry(v));g.lineTo(W-pad,ry(v));g.stroke();g.setLineDash([]);g.fillStyle=css('--mute');g.fillText(v,W-pad+4,ry(v)+4);});
-  g.strokeStyle=css('--accent');g.lineWidth=1.5;g.beginPath();let on=false;for(let i=st;i<s.R.length;i++){if(s.R[i]==null)continue;const X=x(i),Y=ry(s.R[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();
-  g.fillStyle=css('--mute');g.fillText(s.dates[st],4,Hh-2);const lt=s.dates[s.dates.length-1];g.fillText(lt,W-pad-g.measureText(lt).width,Hh-2);
+  for(let k=0;k<=4;k++){const v=mn+(mx-mn)*k/4,yy=y(v);g.beginPath();g.moveTo(4,yy);g.lineTo(W-pad,yy);g.stroke();g.fillText(fmt(v),W-pad+4,yy+4);}
+  g.save();g.beginPath();g.rect(0,0,W-pad,pH);g.clip();
+  const line=(arr,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();let on=false;for(let i=st;i<=end;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();};
+  for(const l of o.lines)line(l.a,l.col,l.w);
+  line(o.C,css('--price'),1.5);
+  if(N<=70){g.fillStyle=css('--price');for(let i=st;i<=end;i++){g.beginPath();g.arc(x(i),y(o.C[i]),N<=20?3:2,0,Math.PI*2);g.fill();}}
+  for(const l of o.levels){const yy=y(l.v);g.strokeStyle=l.col;g.lineWidth=1.5;g.setLineDash([5,3]);g.beginPath();g.moveTo(x(Math.max(st,l.from??st)),yy);g.lineTo(W-pad,yy);g.stroke();g.setLineDash([]);}
+  for(const d of o.dots){if(d.i<st)continue;g.fillStyle=d.col;g.beginPath();g.arc(x(d.i),y(d.v)+d.dy,3.5,0,Math.PI*2);g.fill();}
+  g.restore();
+  const ry=v=>rTop+(1-v/100)*rH;g.strokeStyle=css('--line');g.lineWidth=1;
+  [30,70].forEach(v=>{g.setLineDash([4,4]);g.beginPath();g.moveTo(4,ry(v));g.lineTo(W-pad,ry(v));g.stroke();g.setLineDash([]);g.fillStyle=css('--mute');g.fillText(v,W-pad+4,ry(v)+4);});
+  g.strokeStyle=css('--accent');g.lineWidth=1.5;g.beginPath();let on=false;for(let i=st;i<=end;i++){if(o.R[i]==null)continue;const X=x(i),Y=ry(o.R[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();
+  g.fillStyle=css('--mute');const d0=o.dates[st],d1=o.dates[end];g.fillText(d0,4,Hh-2);g.fillText(d1,W-pad-g.measureText(d1).width,Hh-2);
+  if(N>2){const dm=o.dates[Math.round((st+end)/2)];g.fillText(dm,(W-pad)/2-g.measureText(dm).width/2,Hh-2);}
 }
-function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{err:null,close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,at:(d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' '))(new Date())});store.set('tc_wl',wl);renderWl();}}
+function drawChart(){
+  const a=lastA;if(!a)return;
+  if(hz==='3Y'){
+    const s=a.series,len=s.C.length;
+    plot({C:s.C,H:s.H,L:s.L,R:s.R,dates:s.dates,st:Math.max(0,len-156),
+      lines:[{a:s.ma,col:css('--c200'),w:2}],
+      levels:[{v:s.res14,col:css('--sell'),from:len-4},{v:s.sup14,col:css('--buy'),from:len-4}],
+      dots:[...s.PH.map(i=>({i,v:s.H[i],col:css('--sell'),dy:-5})),...s.PL.map(i=>({i,v:s.L[i],col:css('--buy'),dy:5}))]});
+    legend([[css('--price'),'Weekly close'],[css('--c200'),'40-week (≈200-day)'],[css('--buy'),'Swing low','dot'],[css('--sell'),'Swing high','dot'],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Weekly RSI(14)']]);
+    return;
+  }
+  const h=a.horizons.find(x=>x.key===hz),d=a.series.daily,n=d.C.length-1,st=n-h.d+1;
+  const lines=[{a:d.ma[h.key],col:css('--c50'),w:2}];
+  if(h.key!=='32W')lines.unshift({a:d.s200,col:css('--c200'),w:2,scale:false}); // shown only if it falls inside the price range
+  else lines.unshift({a:d.s200,col:css('--c200'),w:2});
+  plot({C:d.C,H:d.H,L:d.L,R:d.R,dates:d.dates,st,lines,
+    levels:[{v:h.hi,col:css('--sell')},{v:h.lo,col:css('--buy')}],dots:[]});
+  legend([[css('--price'),'Daily close'],[css('--c50'),h.d+'-day average'],[css('--c200'),'200-day'+(h.key!=='32W'?' (if in range)':'')],[css('--sell'),h.label.replace(' weeks','-week')+' high','dash'],[css('--buy'),h.label.replace(' weeks','-week')+' low','dash'],[css('--accent'),'Daily RSI(14)']]);
+}
+$('hzBtns').addEventListener('click',e=>{const k=e.target.dataset.hz;if(k)setHz(k);});
+$('rHz').addEventListener('click',e=>{const c=e.target.closest('[data-hz]');if(c)setHz(c.dataset.hz);});
+function updateWl(sym,a){const it=wl.find(w=>w.sym===sym);if(it){Object.assign(it,{err:null,close:a.close,verdict:a.verdict,cls:a.cls,score:a.score,hz:a.horizons.map(h=>h.trend),at:(d=>new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16).replace('T',' '))(new Date())});store.set('tc_wl',wl);renderWl();}}
 function renderWl(){
   $('wlEmpty').hidden=wl.length>0;
-  $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px"${w.err?` title="${esc(w.err)}"`:''}>${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
+  $('wl').querySelector('tbody').innerHTML=wl.map((w,i)=>`<tr><td><a href="#" data-open="${esc(w.sym)}">${esc(w.sym)}</a></td><td>${w.close!=null?fmt(w.close):'–'}</td><td>${w.verdict?`<span class="badge b-${w.cls}" style="font-size:12px;padding:2px 9px"${w.err?` title="${esc(w.err)}"`:''}>${w.verdict}</span>`:'–'}</td><td>${w.score!=null?(w.score>0?'+':'')+w.score.toFixed(1):'–'}</td><td style="letter-spacing:4px;white-space:nowrap">${w.hz&&!w.err?w.hz.map(k=>`<span class="${k}" title="${TWORD[k]}">${ARROW[k]}</span>`).join(''):'–'}</td><td class="hint" style="margin:0">${w.at||''}</td><td><button class="ghost" data-del="${i}">Remove</button></td></tr>`).join('');
 }
 $('wl').addEventListener('click',e=>{const o=e.target.dataset.open,d=e.target.dataset.del;if(o){e.preventDefault();$('ticker').value=o;check();}if(d!=null){wl.splice(+d,1);store.set('tc_wl',wl);renderWl();}});
 let scanning=false;

@@ -10,6 +10,8 @@ Rules, in order of importance:
 
 **14-day support / resistance** (lowest low / highest high of the previous 14 trading days) is shown on the chart and in the stats for reference. It isn't scored: a backtest on eight stocks from Oct 2022 to Dec 2026 found no edge in buying at the 14-day low or selling at the 14-day high, and the levels broke about a third of the time.
 
+**Time horizons:** a 2 / 12 / 32 week table compares the short-term move with the longer trend. For each window it shows the trend (price vs. its 10, 60 or 160-day average and whether that average is rising: Up, Down, Sideways, Turning up, Turning down), % change, low–high range and where price sits in it, plus a one-line summary (e.g. "short-term dip within a longer uptrend"). Chart buttons switch between daily 2-week, 12-week and 32-week views and the weekly 3-year view, and the watchlist shows the three trends as arrows. Horizons are context only and don't change the score.
+
 Momentum can't override the trend: the verdict is capped at Hold unless price has held above the 200-day for three closes and the weekly chart isn't making lower highs and lower lows.
 
 Every rule that fires is listed with its points, alongside a weekly chart with the 40-week (≈200-day) average, swing highs/lows and RSI. Settings and the watchlist live only in your browser's local storage.
