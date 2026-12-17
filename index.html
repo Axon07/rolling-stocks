@@ -258,7 +258,10 @@ function analyze(bars){
 
   // --- time horizons (context only, not scored) ---
   // trend per window: price vs its own moving average, and whether that average is rising
-  const daily={dates:bars.map(b=>b.date),C,H:Hd,L:Ld,s200,R:rsi(C),ma:{}};
+  // rolling 14-day support / resistance for every day (same rule as the stat box), for the daily charts
+  const supR=Array(C.length).fill(null),resR=Array(C.length).fill(null);
+  for(let i=SR_N;i<C.length;i++){let lo=Infinity,hi=-Infinity;for(let j=i-SR_N;j<i;j++){if(Ld[j]<lo)lo=Ld[j];if(Hd[j]>hi)hi=Hd[j];}supR[i]=lo;resR[i]=hi;}
+  const daily={dates:bars.map(b=>b.date),C,H:Hd,L:Ld,s200,R:rsi(C),ma:{},sup14:supR,res14:resR};
   const horizons=HORIZONS.map(h=>{
     const ma=sma(C,h.d);daily.ma[h.key]=ma;
     const lag=Math.max(2,Math.round(h.d/4)),m0=ma[n],m1=ma[n-lag];
@@ -379,8 +382,9 @@ function plot(o){
   g.strokeStyle=css('--line');g.fillStyle=css('--mute');g.font='11px system-ui';g.lineWidth=1;
   for(let k=0;k<=4;k++){const v=mn+(mx-mn)*k/4,yy=y(v);g.beginPath();g.moveTo(4,yy);g.lineTo(W-pad,yy);g.stroke();g.fillText(fmt(v),W-pad+4,yy+4);}
   g.save();g.beginPath();g.rect(0,0,W-pad,pH);g.clip();
-  const line=(arr,col,w)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();let on=false;for(let i=st;i<=end;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);on?g.lineTo(X,Y):g.moveTo(X,Y);on=true;}g.stroke();};
-  for(const l of o.lines)line(l.a,l.col,l.w);
+  // step: draw as a staircase (level holds until it changes); dash: dashed stroke
+  const line=(arr,col,w,dash,step)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash?[5,3]:[]);g.beginPath();let on=false,py=0;for(let i=st;i<=end;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);if(!on)g.moveTo(X,Y);else{if(step)g.lineTo(X,py);g.lineTo(X,Y);}py=Y;on=true;}if(step&&on&&end>st)g.lineTo(Math.min(W-pad,x(end)+(pw/Math.max(1,N-1))/2),py);g.stroke();g.setLineDash([]);};
+  for(const l of o.lines)line(l.a,l.col,l.w,l.dash,l.step);
   line(o.C,css('--price'),1.5);
   if(N<=70){g.fillStyle=css('--price');for(let i=st;i<=end;i++){g.beginPath();g.arc(x(i),y(o.C[i]),N<=20?3:2,0,Math.PI*2);g.fill();}}
   for(const l of o.levels){const yy=y(l.v);g.strokeStyle=l.col;g.lineWidth=1.5;g.setLineDash([5,3]);g.beginPath();g.moveTo(x(Math.max(st,l.from??st)),yy);g.lineTo(W-pad,yy);g.stroke();g.setLineDash([]);}
@@ -404,12 +408,12 @@ function drawChart(){
     return;
   }
   const h=a.horizons.find(x=>x.key===hz),d=a.series.daily,n=d.C.length-1,st=n-h.d+1;
-  const lines=[{a:d.ma[h.key],col:css('--c50'),w:2}];
+  const lines=[{a:d.ma[h.key],col:css('--c50'),w:2},{a:d.res14,col:css('--sell'),w:1.5,dash:true,step:true},{a:d.sup14,col:css('--buy'),w:1.5,dash:true,step:true}];
   if(h.key!=='32W')lines.unshift({a:d.s200,col:css('--c200'),w:2,scale:false}); // shown only if it falls inside the price range
   else lines.unshift({a:d.s200,col:css('--c200'),w:2});
   plot({C:d.C,H:d.H,L:d.L,R:d.R,dates:d.dates,st,lines,
-    levels:[{v:h.hi,col:css('--sell')},{v:h.lo,col:css('--buy')}],dots:[]});
-  legend([[css('--price'),'Daily close'],[css('--c50'),h.d+'-day average'],[css('--c200'),'200-day'+(h.key!=='32W'?' (if in range)':'')],[css('--sell'),h.label.replace(' weeks','-week')+' high','dash'],[css('--buy'),h.label.replace(' weeks','-week')+' low','dash'],[css('--accent'),'Daily RSI(14)']]);
+    levels:[],dots:[]});
+  legend([[css('--price'),'Daily close'],[css('--c50'),h.d+'-day average'],[css('--c200'),'200-day'+(h.key!=='32W'?' (if in range)':'')],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Daily RSI(14)']]);
 }
 $('hzBtns').addEventListener('click',e=>{const k=e.target.dataset.hz;if(k)setHz(k);});
 $('rHz').addEventListener('click',e=>{const c=e.target.closest('[data-hz]');if(c)setHz(c.dataset.hz);});
