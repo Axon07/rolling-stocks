@@ -203,6 +203,19 @@ function analyze(bars){
   const newUp=wasDown&&confAbove&&structure==='up';
   if(newUp)add(1,'New uptrend after a downtrend: higher high, higher low and back above the 200-day','Trend');
 
+  // key support / resistance: levels where price has turned before (weekly swing highs and lows, last 2 years).
+  // Old resistance becomes new support and vice versa, so highs and lows both count on either side of price.
+  // Swing points within ~3% of each other are one level; 'tests' = how many times price turned there.
+  const keyLv=(()=>{const pts=[...PH,...PL.map(i=>-i-1)].map(k=>k>=0?{v:WH[k],i:k}:{v:WL[-k-1],i:-k-1}).filter(p=>p.i>=m-104).sort((a,b)=>a.v-b.v);
+    const groups=[];for(const p of pts){const g=groups.at(-1);if(g&&p.v<=g.lo*1.03){g.pts.push(p);}else groups.push({lo:p.v,pts:[p]});}
+    return groups.map(g=>({v:g.pts.reduce((s,p)=>s+p.v,0)/g.pts.length,tests:g.pts.length,last:Math.max(...g.pts.map(p=>p.i))}));})();
+  const keySup=keyLv.filter(l=>l.v<close*0.995).at(-1)||null,keyRes=keyLv.filter(l=>l.v>close*1.005)[0]||null;
+  {const parts=[];
+   if(keySup)parts.push(`support ${fmt(keySup.v)} (${((1-keySup.v/close)*100).toFixed(1)}% below, tested ${keySup.tests}\u00d7)`);
+   if(keyRes)parts.push(`resistance ${fmt(keyRes.v)} (${((keyRes.v/close-1)*100).toFixed(1)}% above, tested ${keyRes.tests}\u00d7)`);
+   else parts.push('no resistance overhead in the last 2 years (trading at new highs)');
+   add(0,'Key weekly levels: '+parts.join('; '),'Levels');}
+
   // 10% rule: stretched moves away from the 200-day tend not to last
   if(pct200>=10)add(-0.5,`${pct200.toFixed(1)}% above the 200-day: stretched, pullback risk (10% rule)`,'Trend');
   else if(pct200<=-10)add(0,`${pct200.toFixed(1)}% below the 200-day: stretched to the downside, a bounce is possible but the trend is still down`,'Trend');
@@ -284,8 +297,8 @@ function analyze(bars){
   else hzSummary='Price is sitting on its 32-week average: no clear longer trend.';
 
   return{score,verdict,cls,reasons,close,date:bars[n].date,horizons,hzSummary,
-    stats:{s200:s200[n],pct200,sup14,res14,structure,rsi:r,macd:M.m[m],sig:M.sig[m],cmf:f,adUp},
-    series:{daily,sup14,res14,C:WC,ma:w40,R,dates:W.map(b=>b.date),H:WH,L:WL,PH,PL}};
+    stats:{s200:s200[n],pct200,sup14,res14,keySup,keyRes,structure,rsi:r,macd:M.m[m],sig:M.sig[m],cmf:f,adUp},
+    series:{daily,keySup,keyRes,sup14,res14,C:WC,ma:w40,R,dates:W.map(b=>b.date),H:WH,L:WL,PH,PL}};
 }
 function fmt(x){return x==null?'–':(Math.abs(x)>=1000?x.toFixed(0):x.toFixed(2));}
 </script>
@@ -361,7 +374,7 @@ async function check(){
     $('rScore').textContent='Score '+(a.score>0?'+':'')+a.score.toFixed(1);
     const s=a.stats;
     const sl={up:'Higher highs / lows',down:'Lower highs / lows',mixed:'Sideways / mixed',unclear:'Unclear'}[s.structure];
-    $('rStats').innerHTML=stat('Weekly highs & lows',sl)+stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('200-day',fmt(s.s200))+stat('14-day support / resist.',fmt(s.sup14)+' / '+fmt(s.res14))+stat('A/D line (13 wk)',s.adUp==null?'–':s.adUp?'Rising':'Falling')+stat('Chaikin MF (20 wk)',s.cmf==null?'–':s.cmf.toFixed(2))+stat('Weekly RSI (14)',s.rsi.toFixed(0))+stat('Weekly MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2));
+    $('rStats').innerHTML=stat('Weekly highs & lows',sl)+stat('vs 200-day',(s.pct200>0?'+':'')+s.pct200.toFixed(1)+'%')+stat('200-day',fmt(s.s200))+stat('Key support / resistance',(s.keySup?fmt(s.keySup.v):'–')+' / '+(s.keyRes?fmt(s.keyRes.v):'new highs')+`<div class="hint" style="margin:2px 0 0;font-weight:400">weekly swing levels, tested ${s.keySup?s.keySup.tests+'\u00d7':'–'} / ${s.keyRes?s.keyRes.tests+'\u00d7':'–'}</div>`)+stat('A/D line (13 wk)',s.adUp==null?'–':s.adUp?'Rising':'Falling')+stat('Chaikin MF (20 wk)',s.cmf==null?'–':s.cmf.toFixed(2))+stat('Weekly RSI (14)',s.rsi.toFixed(0))+stat('Weekly MACD / signal',s.macd.toFixed(2)+' / '+s.sig.toFixed(2));
     $('rReasons').innerHTML=a.reasons.map(r=>`<li><span class="pts ${r.pts>0?'pos':r.pts<0?'neg':'zero'}">${r.pts>0?'+':''}${r.pts}</span><span><b>${r.group}:</b> ${esc(r.txt)}</span></li>`).join('');
     lastA=a;renderHz(a);setHz(hz);
     updateWl(sym,a);
@@ -384,7 +397,7 @@ function plot(o){
   g.save();g.beginPath();g.rect(0,0,W-pad,pH);g.clip();
   // step: draw as a staircase (level holds until it changes); dash: dashed stroke
   const line=(arr,col,w,dash,step)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash?[5,3]:[]);g.beginPath();let on=false,py=0;for(let i=st;i<=end;i++){if(arr[i]==null){on=false;continue;}const X=x(i),Y=y(arr[i]);if(!on)g.moveTo(X,Y);else{if(step)g.lineTo(X,py);g.lineTo(X,Y);}py=Y;on=true;}if(step&&on&&end>st)g.lineTo(Math.min(W-pad,x(end)+(pw/Math.max(1,N-1))/2),py);g.stroke();g.setLineDash([]);};
-  for(const l of o.lines)line(l.a,l.col,l.w,l.dash,l.step);
+  for(const l of o.lines){g.globalAlpha=l.alpha??1;line(l.a,l.col,l.w,l.dash,l.step);g.globalAlpha=1;}
   line(o.C,css('--price'),1.5);
   if(N<=70){g.fillStyle=css('--price');for(let i=st;i<=end;i++){g.beginPath();g.arc(x(i),y(o.C[i]),N<=20?3:2,0,Math.PI*2);g.fill();}}
   for(const l of o.levels){const yy=y(l.v);g.strokeStyle=l.col;g.lineWidth=1.5;g.setLineDash([5,3]);g.beginPath();g.moveTo(x(Math.max(st,l.from??st)),yy);g.lineTo(W-pad,yy);g.stroke();g.setLineDash([]);}
@@ -396,24 +409,25 @@ function plot(o){
   g.fillStyle=css('--mute');const d0=o.dates[st],d1=o.dates[end];g.fillText(d0,4,Hh-2);g.fillText(d1,W-pad-g.measureText(d1).width,Hh-2);
   if(N>2){const dm=o.dates[Math.round((st+end)/2)];g.fillText(dm,(W-pad)/2-g.measureText(dm).width/2,Hh-2);}
 }
+function keyLines(a,len,inScale){const out=[];const mk=(lv,col)=>{if(lv)out.push({a:Array(len).fill(lv.v),col,w:2.5,alpha:.35,scale:inScale});};mk(a.stats.keyRes,css('--sell'));mk(a.stats.keySup,css('--buy'));return out;}
 function drawChart(){
   const a=lastA;if(!a)return;
   if(hz==='3Y'){
     const s=a.series,len=s.C.length;
     plot({C:s.C,H:s.H,L:s.L,R:s.R,dates:s.dates,st:Math.max(0,len-156),
-      lines:[{a:s.ma,col:css('--c200'),w:2}],
+      lines:[...keyLines(a,len,true),{a:s.ma,col:css('--c200'),w:2}],
       levels:[{v:s.res14,col:css('--sell'),from:len-4},{v:s.sup14,col:css('--buy'),from:len-4}],
       dots:[...s.PH.map(i=>({i,v:s.H[i],col:css('--sell'),dy:-5})),...s.PL.map(i=>({i,v:s.L[i],col:css('--buy'),dy:5}))]});
-    legend([[css('--price'),'Weekly close'],[css('--c200'),'40-week (≈200-day)'],[css('--buy'),'Swing low','dot'],[css('--sell'),'Swing high','dot'],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Weekly RSI(14)']]);
+    legend([[css('--price'),'Weekly close'],[css('--c200'),'40-week (≈200-day)'],['rgba(127,127,127,.55)','Key support / resistance (weekly)'],[css('--buy'),'Swing low','dot'],[css('--sell'),'Swing high','dot'],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Weekly RSI(14)']]);
     return;
   }
   const h=a.horizons.find(x=>x.key===hz),d=a.series.daily,n=d.C.length-1,st=n-h.d+1;
-  const lines=[{a:d.ma[h.key],col:css('--c50'),w:2},{a:d.res14,col:css('--sell'),w:1.5,dash:true,step:true},{a:d.sup14,col:css('--buy'),w:1.5,dash:true,step:true}];
+  const lines=[...keyLines(a,d.C.length,false),{a:d.ma[h.key],col:css('--c50'),w:2},{a:d.res14,col:css('--sell'),w:1.5,dash:true,step:true},{a:d.sup14,col:css('--buy'),w:1.5,dash:true,step:true}];
   if(h.key!=='32W')lines.unshift({a:d.s200,col:css('--c200'),w:2,scale:false}); // shown only if it falls inside the price range
   else lines.unshift({a:d.s200,col:css('--c200'),w:2});
   plot({C:d.C,H:d.H,L:d.L,R:d.R,dates:d.dates,st,lines,
     levels:[],dots:[]});
-  legend([[css('--price'),'Daily close'],[css('--c50'),h.d+'-day average'],[css('--c200'),'200-day'+(h.key!=='32W'?' (if in range)':'')],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Daily RSI(14)']]);
+  legend([[css('--price'),'Daily close'],[css('--c50'),h.d+'-day average'],['rgba(127,127,127,.55)','Key support / resistance (if in range)'],[css('--c200'),'200-day'+(h.key!=='32W'?' (if in range)':'')],[css('--buy'),'14-day support','dash'],[css('--sell'),'14-day resistance','dash'],[css('--accent'),'Daily RSI(14)']]);
 }
 $('hzBtns').addEventListener('click',e=>{const k=e.target.dataset.hz;if(k)setHz(k);});
 $('rHz').addEventListener('click',e=>{const c=e.target.closest('[data-hz]');if(c)setHz(c.dataset.hz);});

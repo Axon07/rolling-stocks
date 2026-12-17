@@ -8,7 +8,9 @@ Rules, in order of importance:
 2. **Money flow:** direction of the Accumulation/Distribution line and Chaikin Money Flow.
 3. **Momentum (supporting only):** weekly MACD vs. its signal line, RSI (14) hooks off overbought/oversold, stochastic hooks off oversold, and RSI/MACD divergences.
 
-**14-day support / resistance** (lowest low / highest high of the previous 14 trading days) is shown in the stats and on every chart view (as stepped lines that move day by day on the 2, 12 and 32-week charts) for reference. It isn't scored: a backtest on eight stocks from Oct 2022 to Dec 2026 found no edge in buying at the 14-day low or selling at the 14-day high, and the levels broke about a third of the time.
+**Key support / resistance** (top stats box) comes from the weekly chart: the nearest swing low/high below and above price over the last two years, where price has turned before. Old resistance can become new support, so highs and lows count on either side; swing points within ~3% are treated as one level, and the box shows how many times each was tested. These levels are drawn as soft solid lines on every chart. Reference only, not scored.
+
+**14-day support / resistance** (lowest low / highest high of the previous 14 trading days) is shown on every chart view and noted when price is near it (as stepped lines that move day by day on the 2, 12 and 32-week charts) for reference. It isn't scored: a backtest on eight stocks from Oct 2022 to Dec 2026 found no edge in buying at the 14-day low or selling at the 14-day high, and the levels broke about a third of the time.
 
 **Time horizons:** a 2 / 12 / 32 week table compares the short-term move with the longer trend. For each window it shows the trend (price vs. its 10, 60 or 160-day average and whether that average is rising: Up, Down, Sideways, Turning up, Turning down), % change, low–high range and where price sits in it, plus a one-line summary (e.g. "short-term dip within a longer uptrend"). Chart buttons switch between daily 2-week, 12-week and 32-week views and the weekly 3-year view, and the watchlist shows the three trends as arrows. Horizons are context only and don't change the score.
 
